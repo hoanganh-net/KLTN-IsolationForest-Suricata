@@ -18,6 +18,19 @@ def _in_web_targets(ip):
     try: return any(ipaddress.ip_address(ip) in n for n in _WEB_TARGETS)
     except Exception: return False
 
+# Nguồn bị bỏ qua: không chấm http có IP nguồn thuộc WEB_SRC_SKIP (mặc định vùng quản trị 192.168.20.0/24), để không
+# gắn cờ truy cập hợp lệ của quản trị viên tới web server; rỗng là chấm mọi nguồn.
+_WEB_SRC_SKIP = []
+for _t in os.environ.get("WEB_SRC_SKIP", "192.168.20.0/24").replace(";", ",").split(","):
+    _t = _t.strip()
+    if _t:
+        try: _WEB_SRC_SKIP.append(ipaddress.ip_network(_t, strict=False))
+        except Exception: pass
+def _src_skip(ip):
+    if not _WEB_SRC_SKIP: return False
+    try: return any(ipaddress.ip_address(ip) in n for n in _WEB_SRC_SKIP)
+    except Exception: return False
+
 
 # Thời gian phát hiện của Web-App IF: giờ phát cảnh báo trừ lúc Suricata ghi nhận request (cùng đồng hồ Suricata_IDS).
 _TZ_WEB = re.compile(r"([+-]\d{2})(\d{2})$")
@@ -323,6 +336,7 @@ def _build_web(model_path="web_app_if_model.joblib"):
         for rec in iter_http(path):
             n_req += 1
             if not _in_web_targets(rec.get("dest_ip")): continue
+            if _src_skip(rec.get("src_ip")): continue      # bỏ qua nguồn vùng quản trị
             for module, lab, sc, reasons, thr, oor in _route_and_score(rec, mq, mb):
                 fired += 1
                 _emit({"module": module, "time": datetime.now().isoformat(timespec="seconds"),
@@ -367,6 +381,7 @@ def _build_web(model_path="web_app_if_model.joblib"):
                     done[tx] = None
                     if len(done) > 100000: done.popitem(last=False)
                 if not _in_web_targets(rec["dest_ip"]): continue   # chỉ chấm http đi vào web server bảo vệ
+                if _src_skip(rec["src_ip"]): continue              # bỏ qua nguồn vùng quản trị
                 wt = _web_time(o.get("timestamp"))                 # thời điểm request + độ trễ phát hiện
                 for module, lab, sc, reasons, thr, oor in _route_and_score(rec, mq, mb):
                     _emit({"module": module, "time": datetime.now().isoformat(timespec="seconds"),

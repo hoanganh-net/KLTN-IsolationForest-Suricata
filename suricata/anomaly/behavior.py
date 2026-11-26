@@ -23,6 +23,8 @@ def _build_behavior(model_path="net_if_model.joblib"):
     I_N_PORTS = FEATS.index("log_n_ports")                     # log1p(số cổng đích khác nhau)
     I_PEAK = FEATS.index("log_peak_cpm")                       # tần suất kết nối đỉnh/phút: nhận nguồn dồn dập (brute/flood)
     I_SVC = FEATS.index("svc_rarity")                          # độ hiếm dịch vụ: tách brute (dịch vụ hiếm) khỏi flood (dịch vụ nền)
+    I_NCONN = FEATS.index("log_n_conn")                        # số kết nối: tách dò đăng nhập (nhiều kết nối lặp) khỏi phơi lộ dịch vụ lạ (vài kết nối)
+    BRUTE_NCONN_Z = float(os.environ.get("ANOMALY_BRUTE_NCONN_Z", "2.0"))  # ngưỡng z log_n_conn để gán brute, tách khỏi phơi lộ
     DPORTS_MAX = 10                                            # số cổng đích tối đa liệt kê kèm cảnh báo (thẻ chỉ dùng khi ít cổng)
     _TZ = re.compile(r"([+-]\d{2})(\d{2})$")
     WL_IPS, WL_NETS = _load_whitelist(WHITELIST_PATH)
@@ -199,21 +201,23 @@ def _build_behavior(model_path="net_if_model.joblib"):
 
     def _nhan_hanh_vi(x, m, direction, zone_src):
         """Đoán hành vi thô để CHỌN phản ứng, không phải phân loại tấn công chuẩn. scan: chạm nhiều cổng (bề rộng)
-        -> chỉ quan sát, không chặn. brute: nguồn VÙNG NGOÀI dòm vào một dịch vụ hiếm (vd SSH) -> dò mật khẩu; không
-        đòi tần suất cao vì công cụ như hydra chậm (nút cổ chai là xác thực), và chốt vùng ngoài để không chặn quản
-        trị viên hợp lệ vốn tới từ vùng mgmt. flood: dịch vụ nền, tần suất cực cao từ một nguồn đơn chiều vào. Chỉ xét
-        chiều vào để IP nguồn là bên khởi tạo bên ngoài, không bao giờ tự chặn máy nạn nhân."""
+        -> chỉ quan sát, không chặn. brute: nguồn VÙNG NGOÀI dòm một dịch vụ hiếm (vd SSH) VÀ mở nhiều kết nối lặp
+        (z log_n_conn vượt ngưỡng) -> dò mật khẩu; đòi thêm số kết nối để một kết nối lẻ tới dịch vụ lạ không bị
+        nhầm thành brute, và chốt vùng ngoài để không chặn quản trị viên hợp lệ vốn tới từ vùng mgmt. flood: dịch vụ
+        nền, tần suất cực cao từ một nguồn đơn chiều vào. Dịch vụ hiếm mà KHÔNG kèm số kết nối hay tần suất bất thường
+        thì không gán nhãn: đó chỉ là phơi lộ dịch vụ lạ, để thẻ rơi về "newsvc" và rule về 100307 (báo, không chặn).
+        Chỉ xét chiều vào để IP nguồn là bên khởi tạo bên ngoài, không bao giờ tự chặn máy nạn nhân."""
         n_ports = int(round(math.expm1(float(x[I_N_PORTS]))))
         if n_ports >= 6:
             return "scan"
         if direction != "in" or n_ports > 3:
             return ""
         z = zscore(x, m["med"], m["scale"])
-        if zone_src == "ext" and float(z[I_SVC]) > 2.0:       # nguồn ngoài dòm dịch vụ hiếm -> dò mật khẩu (bắt cả brute chậm)
+        if zone_src == "ext" and float(z[I_SVC]) > 2.0 and float(z[I_NCONN]) > BRUTE_NCONN_Z:  # dịch vụ hiếm + nhiều kết nối lặp -> dò mật khẩu
             return "brute"
         if float(z[I_PEAK]) > 2.0:                            # dịch vụ nền, tần suất cực cao -> làm ngập
             return "flood"
-        return ""
+        return ""                                             # dịch vụ hiếm đơn thuần: không gán, thẻ về "newsvc" (phơi lộ dịch vụ lạ)
 
     def _dai(giay):
         """Độ dài cửa sổ để hiển thị: theo phút khi tròn phút, còn lại theo giây."""

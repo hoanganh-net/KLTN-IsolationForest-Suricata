@@ -19,3 +19,4 @@
 # sg1.mobifone.vn.prod.hosts.ooklaserver.net (SNI trong eve.json của lab 18/10/2026): máy chủ Speedtest của Ookla đặt tại
 # MobiFone; máy Windows 192.168.10.202 sinh lưu lượng nền kết nối TLS cổng 8080 tới đây.
 137.59.44.88
+104.16.11.34
