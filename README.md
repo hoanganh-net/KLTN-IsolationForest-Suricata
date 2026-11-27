@@ -41,9 +41,9 @@ Mô hình chỉ học trên dữ liệu hợp lệ do đề tài tạo, tập ki
 |---|---|---|
 | Cảnh báo nhầm mỗi giờ (kiểm định / kiểm thử) | 0,76 / 0,71 | 0 / 0 |
 | FPR trên cửa sổ bình thường (kiểm thử) | 0,117% | 0% |
-| Lượt, phiên tấn công phát hiện | 413 / 413 | 16 / 16 |
+| Lượt, phiên tấn công phát hiện | 413 / 413 | 5 / 5 |
 
-Behavior-IF phát hiện toàn bộ 429 lượt và phiên tấn công, recall theo cửa sổ 99,40%. Nhờ chấm khi cửa sổ còn mở, trung vị độ trễ các hành vi là 6–114 giây, so với 141–494 giây nếu chỉ chấm lúc cửa sổ đóng. Phần lớn độ trễ là thời gian chờ Suricata ghi bản ghi flow.
+Behavior-IF phát hiện toàn bộ 418 lượt và phiên tấn công, recall theo cửa sổ 100%. Nhờ chấm khi cửa sổ còn mở, trung vị độ trễ các hành vi là 6–114 giây, so với 141–418 giây nếu chỉ chấm lúc cửa sổ đóng. Phần lớn độ trễ là thời gian chờ Suricata ghi bản ghi flow.
 
 ![Recall của Behavior-IF theo hành vi](docs/behavior_if_recall.png)
 
