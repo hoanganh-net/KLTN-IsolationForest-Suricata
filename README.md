@@ -182,21 +182,46 @@ Thẻ Telegram chuyển các đặc trưng lệch nhiều nhất thành lời di
 
 ## Thực nghiệm trên hệ thống triển khai
 
-Trên hệ thống thực nghiệm, chuỗi xử lý cảnh báo đã chạy thông: anomaly.py gắn cờ, Wazuh phân mức, thẻ cảnh báo gửi qua Telegram, Active Response chặn nguồn trên Suricata_IPS và tự gỡ chặn khi hết hạn. Các lượt đã chạy (Chương 4 của báo cáo):
+Trên hệ thống thực nghiệm, chuỗi xử lý cảnh báo đã chạy thông: `anomaly.py` gắn cờ, Wazuh phân mức, thẻ cảnh báo gửi qua Telegram, Active Response chặn nguồn trên Suricata_IPS rồi tự gỡ khi hết hạn. Các số liệu dưới đây lấy từ Chương 4 của báo cáo.
 
-| Kịch bản | Mô hình gắn cờ | Điểm | Rule Wazuh | Chặn nguồn |
+**Behavior-IF** — năm lượt, báo sau 8 đến 26 giây kể từ luồng đầu tiên của cửa sổ:
+
+| Kịch bản | Nhánh | Điểm | Rule Wazuh | Chặn nguồn | Thời gian |
+|---|---|---|---|---|---|
+| Dò quét cổng và dịch vụ (từ ngoài) | Chiều vào | 0,786 | 100308 (mức 12) | Không | 8 giây |
+| Brute-force SSH | Chiều vào, nhãn brute | 0,672 | 100309 (mức 12) | Có | 26 giây |
+| Làm ngập dịch vụ | Chiều vào, nhãn flood | 0,753 | 100309 (mức 12) | Có | 15 giây |
+| Dò quét vùng quản trị (từ máy nạn nhân) | Chiều ra | 0,801 | 100308 (mức 12) | Không | 8 giây |
+| Exfiltration | Chiều ra | 0,825 | 100308 (mức 12) | Không | 25 giây |
+
+**Web-App IF** — sáu lượt, gắn cờ ngay từ một request, trong vòng 5 giây:
+
+| Kịch bản | Mô hình | Điểm | Rule Wazuh | Thời gian |
 |---|---|---|---|---|
-| Dò quét cổng và dịch vụ, từ ngoài vào | Behavior-IF, chiều vào | 0,768 | 100308 (mức 12) | Không |
-| Brute-force SSH | Behavior-IF, chiều vào, nhãn brute | 0,668 | 100309 (mức 12) | Có |
-| Làm ngập dịch vụ | Behavior-IF, chiều vào, nhãn flood | 0,727 | 100309 (mức 12) | Rule chặn được thêm rồi gỡ sau 15 giây |
-| Dò quét vùng quản trị, từ máy nạn nhân | Behavior-IF, chiều ra | 0,759 | 100308 (mức 12) | Không |
-| SQL Injection | Web-Query IF | 0,772 | 100305 (mức 12) | Không |
-| XSS lưu trữ | Web-Body IF | 0,713 | 100305 (mức 12) | Không |
-| XSS phản chiếu | Web-Query IF, kiểm tra miền | 1,000 | 100305 (mức 12) | Không |
-| Command injection | Web-Query IF | 0,670 | 100306 (mức 10) | Không |
-| Path traversal | Web-Query IF | 0,725 | 100305 (mức 12) | Không |
+| SQL Injection | Web-Query IF | 0,766 | 100305 (mức 12) | 4 giây |
+| SQL Injection (trường dài) | Web-Body IF | 0,660 | 100306 (mức 10) | 5 giây |
+| XSS lưu trữ | Web-Body IF | 0,713 | 100305 (mức 12) | dưới 1 giây |
+| XSS phản chiếu | Web-Query IF, kiểm tra miền | 1,000 | 100305 (mức 12) | 1 giây |
+| Command injection | Web-Query IF | 0,731 | 100305 (mức 12) | 2 giây |
+| Path traversal | Web-Query IF | 0,760 | 100305 (mức 12) | 3 giây |
 
-Bốn lượt Behavior-IF trong bảng chạy ngày 20/11/2026 với mô hình cửa sổ 30 giây và được báo sau 5 đến 25 giây kể từ luồng đầu tiên của cửa sổ; lượt dò đăng nhập chạy ngay sau lượt dò quét từ cùng nguồn vẫn có cảnh báo riêng. Mỗi lượt web bị gắn cờ ngay từ một request. Chuỗi tấn công web liên tục đạt điều kiện của rule 100312 và bị chặn bốn lần. Các lượt Web-Query IF trong bảng chạy với mô hình trước ngày 19/11/2026 (Web-Query IF 11 đặc trưng) và sẽ được chạy lại với mô hình hiện tại; lượt Web-Body IF dùng rừng và ngưỡng không đổi. Các kịch bản exfiltration và khai thác lỗ hổng sẽ bổ sung khi chạy xong.
+Payload command injection tối giản nằm dưới ngưỡng và bị bỏ sót, đúng điểm yếu đã thấy trên tập kiểm thử. Chuỗi tấn công web liên tục đạt điều kiện của rule 100312 và bị chặn bốn lần.
+
+**Khai thác lỗ hổng thật** — dùng lỗ hổng có mã CVE để kiểm cả hai mô-đun và đối chiếu với nhánh chữ ký:
+
+| Lỗ hổng | Web-App IF | Behavior-IF | Nhánh chữ ký | Thời gian |
+|---|---|---|---|---|
+| CVE-2025-55182 (React2Shell) | Web-Query IF; 0,871 | Chiều ra; 0,730 | Có (rule 100221) | 2 giây |
+| CVE-2026-42271 (LiteLLM) | Web-Query IF, kiểm tra miền; 1,000 | Chiều vào; 0,665 | Không | 1 giây |
+| CVE-2026-64638 (WordPress) | Web-Query IF, kiểm tra miền; 1,000 | Không tham gia | Có (rule 100290) | 1 giây |
+| CVE-2026-115934 (Craft CMS) | Web-Query IF | Không tham gia | Không | — |
+| CVE-2026-119347 (Next.js) | Không | Không tham gia | Không | Không phát hiện |
+
+Nhánh bất thường gắn cờ ba lượt React2Shell, LiteLLM và WordPress, trong đó hai lượt nhờ bước kiểm tra miền; lượt LiteLLM chưa có rule chữ ký nên chỉ nhánh bất thường bắt được. Lượt Next.js không mô-đun nào gắn cờ vì payload nằm ở tham số `url` giống một request ảnh bình thường, cho thấy giới hạn của hướng dựa trên nội dung tham số. Nhánh bất thường và nhánh chữ ký bổ sung cho nhau.
+
+Mức tài nguyên của `anomaly.py` thấp: trung bình 7,6% một lõi CPU và khoảng 280 MB RAM, cao nhất 29,6% khi chỉ có lưu lượng nền; lượt flooding đẩy CPU lên 20,6% trong khoảng 30 giây và tăng RAM thêm 24 MB.
+
+Các kết quả chạy trực tiếp chỉ là ghi nhận ở một số lượt cụ thể trong phòng thí nghiệm, đủ để kiểm tra trọn chuỗi xử lý và đo độ trễ phát hiện, chưa phải phép đo năng lực phát hiện trên lưu lượng thật.
 
 ## Cấu trúc kho
 
