@@ -209,15 +209,15 @@ Payload command injection tối giản nằm dưới ngưỡng và bị bỏ só
 
 **Khai thác lỗ hổng thật** — dùng lỗ hổng có mã CVE để kiểm cả hai mô-đun và đối chiếu với nhánh chữ ký:
 
-| Lỗ hổng | Web-App IF | Behavior-IF | Nhánh chữ ký | Thời gian |
+| Lỗ hổng | Web-App IF | Behavior-IF | Nhánh chữ ký | Thời gian (Web-App IF) |
 |---|---|---|---|---|
-| CVE-2025-55182 (React2Shell) | Web-Query IF; 0,871 | Chiều ra; 0,730 | Có (rule 100221) | 2 giây |
-| CVE-2026-42271 (LiteLLM) | Web-Query IF, kiểm tra miền; 1,000 | Chiều vào; 0,665 | Không | 1 giây |
+| CVE-2025-55182 (React2Shell) | Web-Query IF; 0,871 | Chiều ra; 0,730; 14 giây | Có (rule 100221) | 2 giây |
+| CVE-2026-42271 (LiteLLM) | Web-Query IF, kiểm tra miền; 1,000 | Chiều vào; 0,665; 13 giây | Không | 1 giây |
 | CVE-2026-64638 (WordPress) | Web-Query IF, kiểm tra miền; 1,000 | Không tham gia | Có (rule 100290) | 1 giây |
-| CVE-2026-115934 (Craft CMS) | Web-Query IF | Không tham gia | Không | — |
+| CVE-2026-115934 (Craft CMS) | Web-Query IF; 0,835 | Không tham gia | Không | 4 giây |
 | CVE-2026-119347 (Next.js) | Không | Không tham gia | Không | Không phát hiện |
 
-Nhánh bất thường gắn cờ ba lượt React2Shell, LiteLLM và WordPress, trong đó hai lượt nhờ bước kiểm tra miền; lượt LiteLLM chưa có rule chữ ký nên chỉ nhánh bất thường bắt được. Lượt Next.js không mô-đun nào gắn cờ vì payload nằm ở tham số `url` giống một request ảnh bình thường, cho thấy giới hạn của hướng dựa trên nội dung tham số. Nhánh bất thường và nhánh chữ ký bổ sung cho nhau.
+Nhánh bất thường gắn cờ bốn lượt React2Shell, LiteLLM, WordPress và Craft CMS, trong đó hai lượt nhờ bước kiểm tra miền; hai lượt LiteLLM và Craft CMS chưa có rule chữ ký nên chỉ nhánh bất thường bắt được. Lượt Next.js không mô-đun nào gắn cờ vì payload nằm ở tham số `url` giống một request ảnh bình thường, cho thấy giới hạn của hướng dựa trên nội dung tham số. Nhánh bất thường và nhánh chữ ký bổ sung cho nhau.
 
 Mức tài nguyên của `anomaly.py` thấp: trung bình 7,6% một lõi CPU và khoảng 280 MB RAM, cao nhất 29,6% khi chỉ có lưu lượng nền; lượt flooding đẩy CPU lên 20,6% trong khoảng 30 giây và tăng RAM thêm 24 MB.
 
