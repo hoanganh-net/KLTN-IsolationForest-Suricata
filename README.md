@@ -70,7 +70,7 @@ Isolation Forest chỉ xếp hạng mức bất thường, nên ngưỡng của 
 | Web-Query IF | 30.668 đơn vị kiểm định | 0,9770 |
 | Web-Body IF | 15.053 giá trị kiểm định | 0,9896 |
 
-Hai bản cho cùng quyết định trên cả 3.616 cửa sổ tấn công chiều ra, 98,93% trong 375 cửa sổ tấn công chiều vào, 99,75% request GET và 99,37% request POST (Bảng 3.9 của báo cáo). `anomaly.py` cũng được kiểm tra bằng cách đưa dữ liệu kiểm thử qua đúng đường xử lý của nó. Với Web-App IF, quyết định trùng với bản scikit-learn của notebook trên cả 39.217 request GET và 28.207 request POST. Với Behavior-IF, hai lát 28 giờ của tập kiểm thử được phát lại qua engine: engine phát 113 cảnh báo ở lát chiều ra và 16 ở lát chiều vào, trùng với cách đếm của notebook.
+Hai bản cho cùng quyết định trên cả 3.616 cửa sổ tấn công chiều ra, 100% trên 287 cửa sổ tấn công chiều vào, 99,75% request GET và 99,37% request POST (Bảng 3.9 của báo cáo). `anomaly.py` cũng được kiểm tra bằng cách đưa dữ liệu kiểm thử qua đúng đường xử lý của nó. Với Web-App IF, quyết định trùng với bản scikit-learn của notebook trên cả 39.217 request GET và 28.207 request POST. Với Behavior-IF, hai lát 28 giờ của tập kiểm thử được phát lại qua engine: engine phát 113 cảnh báo ở lát chiều ra và 16 ở lát chiều vào, trùng với cách đếm của notebook.
 
 ## Chạy lại
 
@@ -121,10 +121,10 @@ Mô hình chỉ học trên dữ liệu hợp lệ do đề tài tạo. Ngưỡn
 |---|---|---|
 | Cảnh báo nhầm mỗi giờ, kiểm định / kiểm thử | 0,76 / 0,71 | 0 / 0 |
 | Cửa sổ bình thường bị gắn cờ trên tập kiểm thử | 671 / 575.145 (0,117%) | 0 / 17.507 |
-| Lượt, phiên tấn công được phát hiện | 413 / 413 | 16 / 16 |
-| Cửa sổ tấn công được phát hiện | 3.616 / 3.616 | 351 / 375 |
+| Lượt, phiên tấn công được phát hiện | 413 / 413 | 5 / 5 |
+| Cửa sổ tấn công được phát hiện | 3.616 / 3.616 | 287 / 287 |
 
-Behavior-IF phát hiện 429 trong 429 lượt và phiên tấn công của tập kiểm thử, recall theo cửa sổ 99,40%. Nhờ chấm khi cửa sổ còn mở, trung vị độ trễ của các hành vi là 6 đến 114 giây, so với 141 đến 494 giây nếu chỉ chấm lúc cửa sổ đóng (Bảng 3.5 của báo cáo). Độ trễ tính theo giờ thật từ luồng đầu tiên của lượt, phần lớn là thời gian chờ Suricata ghi bản ghi flow. FPR theo cửa sổ của chiều ra là 0,117%. Bộ đặc trưng, độ dài cửa sổ và kích thước mẫu con được chốt sau khi đã xem kết quả trên tập kiểm thử, nên số liệu trên tập này có thể lạc quan hơn thực tế.
+Behavior-IF phát hiện 418 trong 418 lượt và phiên tấn công của tập kiểm thử, recall theo cửa sổ 100%. Nhờ chấm khi cửa sổ còn mở, trung vị độ trễ của các hành vi là 6 đến 114 giây, so với 141 đến 418 giây nếu chỉ chấm lúc cửa sổ đóng (Bảng 3.5 của báo cáo). Độ trễ tính theo giờ thật từ luồng đầu tiên của lượt, phần lớn là thời gian chờ Suricata ghi bản ghi flow. FPR theo cửa sổ của chiều ra là 0,117%. Bộ đặc trưng, độ dài cửa sổ và kích thước mẫu con được chốt sau khi đã xem kết quả trên tập kiểm thử, nên số liệu trên tập này có thể lạc quan hơn thực tế.
 
 ![Recall của Behavior-IF theo hành vi](docs/behavior_if_recall.png)
 
