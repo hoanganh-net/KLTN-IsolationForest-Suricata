@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # Wazuh Active Response: chan IP nguon bang luat drop cua Suricata IPS inline (AF_PACKET, iptables FORWARD khong thay).
-# Doc mot dong JSON lenh tu execd (add/delete + srcip), them/bot luat `drop ip <ip>` roi reload Suricata (suricatasc,
-# du phong USR2). Voi add: in check_keys, doc tra loi continue/abort; KHONG dung sys.stdin.read() vi execd giu stdin mo.
+# Doc mot dong JSON lenh tu execd (add/delete + srcip), them/bot luat `drop ip <ip>` (rule goi, flow:stateless) roi
+# reload Suricata (suricatasc, du phong USR2). Voi add: in check_keys, doc tra loi continue/abort; KHONG dung
+# sys.stdin.read() vi execd giu stdin mo.
 # Dat tai /var/ossec/active-response/bin/suricata-drop tren agent IPS (chmod 750, chown root:wazuh).
 
 import sys, os, json, time, hashlib, subprocess
@@ -76,10 +77,15 @@ def main():
 
     sid  = sid_for(ip)
     mark = "sid:%d;" % sid
+    # flow:stateless khop moi goi; co tu khoa flow thi Suricata xep rule la rule goi (pkt), xet TUNG goi. Thieu no, rule
+    # chi co dia chi IP la rule ip-only: Suricata chi xet goi dau tien moi chieu cua mot luong va ap drop cho ca luong,
+    # nen luong da mo truoc luc nap rule (ping dang chay, phien SSH da mo) KHONG bi chan, con luong mo trong luc chan
+    # van bi chan sau khi go rule cho toi khi luong het han (da phat lai pcap kem reload tren Suricata 7.0.3, 29/11).
+    # Kiem loai rule: suricata --engine-analysis -> rules_analysis.txt ghi "Rule is packet inspecting", khong phai "ip only".
     # threshold type limit: VAN drop moi goi, nhung moi nguon chi sinh toi da 1 alert / 15s -> khong ngap nhanh
     # signature luc flood ma van thay block dang dien ra. threshold chi gioi han ALERT, KHONG chan action drop
     # (detection_filter moi chan action theo nguong - khong dung o day). Chinh 'seconds' de doi gian cach.
-    rule = ('drop ip %s any -> any any (msg:"Wazuh AR - chan nguon bat thuong %s"; '
+    rule = ('drop ip %s any -> any any (msg:"Wazuh AR - chan nguon bat thuong %s"; flow:stateless; '
             'threshold: type limit, track by_src, count 1, seconds 15; sid:%d; rev:1;)\n'
             % (ip, ip, sid))
 

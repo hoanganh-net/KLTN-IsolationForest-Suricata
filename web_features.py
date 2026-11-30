@@ -182,6 +182,22 @@ def bo_the_duoc_phep(s):
     return _TAG_FULL.sub(thay, s)
 
 
+# Hình dạng đường dẫn hoặc lệnh: dấu \, ký hiệu lệnh, mã hóa phần trăm, đường dẫn bắt đầu bằng / ~/ ./ ../ hoặc ổ đĩa x:\.
+# Không lấy chữ nối bằng dấu / giữa câu (anh/chị, và/hoặc) và ngày tháng 22/02/2026, vì văn bản tiếng Việt dùng chúng thường xuyên.
+_TOK_MA = re.compile(r"[\\|;&$<>{}`]|%[0-9a-fA-F]{2}|^(?:~|\.{1,2})?/|^[A-Za-z]:[\\/]")
+
+
+def doan_ma(v, known_paths=()):
+    """Đoạn trông như mã trong văn bản tự do: từ (tách theo khoảng trắng) dài từ 3 ký tự, có ít nhất một chữ hoặc số, có ký
+    hiệu đường dẫn, lệnh hay mã hóa phần trăm. URL hợp lệ chỉ lấy giá trị tham số của nó, như expand_value. Web-Query IF chấm các đoạn này."""
+    out = []
+    for tok in v.split():
+        if len(tok) < 3 or not any(ch.isalnum() for ch in tok):    # chỉ có ký hiệu (biểu tượng cảm xúc...): không phải mã
+            continue
+        out += [u for u in expand_value(tok, known_paths) if _TOK_MA.search(u)]
+    return out
+
+
 def is_free(field, v):
     """Trường văn bản tự do, chỉ xét theo tên trường."""
     return field in FREE_FIELDS
@@ -191,7 +207,7 @@ def don_vi(field, value, method, td):
     """(mô hình phụ trách, [(mô hình, đơn vị), ...]); 'q' là Web-Query IF, 'b' là Web-Body IF."""
     if method == "POST" and is_free(field, value):
         v = bo_the_duoc_phep(value)
-        return "b", [("b", v)] + [("q", t) for t in the(v)]
+        return "b", [("b", v)] + [("q", t) for t in the(v)] + [("t", u) for u in doan_ma(v, td["known_paths"])]
     if method == "POST" and value in td["known_values"].get(field, ()):
         return "q", []
     return "q", [("q", u) for u in expand_value(value, td["known_paths"])]
@@ -292,25 +308,25 @@ def diem(m, X, which="own"):
 
 def diem_gia_tri(df, mod, td, which="own", method="GET"):
     """Điểm cao nhất của mỗi giá trị theo từng mô hình (-1 nếu không có đơn vị) và mô hình phụ trách.
-    S["q_rung"] là điểm Web-Query khi chỉ dùng rừng, không kiểm tra miền."""
-    S = {"q": np.full(len(df), -1.0), "b": np.full(len(df), -1.0), "q_rung": np.full(len(df), -1.0)}
+    S["q_rung"], S["t_rung"] là điểm của giá trị tham số và của đoạn mã khi chỉ dùng rừng, không kiểm tra miền."""
+    S = {k: np.full(len(df), -1.0) for k in ("q", "b", "t", "q_rung", "t_rung")}
     mo_hinh = np.empty(len(df), object)
-    gom = {"q": ([], [], []), "b": ([], [], [])}          # chỉ số giá trị, đơn vị, có kiểm tra miền
+    gom = {"q": ([], [], []), "b": ([], [], []), "t": ([], [], [])}   # chỉ số giá trị, đơn vị, có kiểm tra miền
     for i, (f, v) in enumerate(zip(df["field"], df["value"])):
         mo_hinh[i], cac_don_vi = don_vi(f, v, method, td)
         km = kiem_mien(f, v, method, td)
         for m, u in cac_don_vi:
             gom[m][0].append(i)
             gom[m][1].append(u)
-            gom[m][2].append(km and m == "q")
+            gom[m][2].append((km and m == "q") or m == "t")       # đoạn mã trong văn bản tự do: có kiểm tra miền
     for m, (ii, us, kk) in gom.items():
         if not ii:
             continue
         X = ma_tran(us)
-        s = diem(mod[m], X, which)
+        s = diem(mod["q" if m == "t" else m], X, which)                # đoạn mã do Web-Query IF chấm
         ii, kk = np.array(ii), np.array(kk, bool)
-        if m == "q":
-            np.maximum.at(S["q_rung"], ii, s)
+        if m in ("q", "t"):
+            np.maximum.at(S[m + "_rung"], ii, s)
         if kk.any():
             s = np.where(kk & ngoai_mien(X, td), 1.0, s)
         np.maximum.at(S[m], ii, s)
@@ -318,9 +334,10 @@ def diem_gia_tri(df, mod, td, which="own", method="GET"):
 
 
 def vuot_nguong(S, sel, which="own"):
-    """Giá trị bị gắn cờ khi có đơn vị vượt ngưỡng của chính mô hình chấm nó."""
+    """Giá trị bị gắn cờ khi có đơn vị vượt ngưỡng của chính mô hình chấm nó (đoạn mã: ngưỡng riêng "t")."""
     k = "thr" if which == "own" else "thr_sk"
-    return (S["q"] > sel["q"][k]) | (S["b"] > sel["b"][k])
+    v = (S["q"] > sel["q"][k]) | (S["b"] > sel["b"][k])
+    return v | (S["t"] > sel["t"][k]) if "t" in sel else v
 
 
 def do_vuot(S, sel, which="own"):
@@ -328,6 +345,8 @@ def do_vuot(S, sel, which="own"):
     k = "thr" if which == "own" else "thr_sk"
     q = np.where(S["q"] >= 0, S["q"] - sel["q"][k], -np.inf)
     b = np.where(S["b"] >= 0, S["b"] - sel["b"][k], -np.inf)
+    if "t" in sel:
+        b = np.maximum(b, np.where(S["t"] >= 0, S["t"] - sel["t"][k], -np.inf))
     return np.maximum(q, b)
 
 
@@ -344,7 +363,7 @@ def cham_yeu_cau(df, method, mod, td, sel, which="own"):
     k = "thr" if which == "own" else "thr_sk"
     d = df.assign(s=np.maximum(S["q"], S["b"]), m=do_vuot(S, sel, which), mo_hinh=md,
                   vuot=vuot_nguong(S, sel, which),
-                  vuot_rung=(S["q_rung"] > sel["q"][k]) | (S["b"] > sel["b"][k]))
+                  vuot_rung=(S["q_rung"] > sel["q"][k]) | (S["b"] > sel["b"][k]) | ((S["t_rung"] > sel["t"][k]) if "t" in sel else False))
     return d.groupby("req_id").agg(label=("label", "first"), source=("source", nguon_yeu_cau),
                                    attack_type=("attack_type", lambda x: next((v for v in x if v), "")),
                                    vuot=("vuot", "any"), vuot_rung=("vuot_rung", "any"),
@@ -358,12 +377,30 @@ def don_vi_noi_bat(rows, method, mod, td, sel):
         km = kiem_mien(f, v, method, td)
         for m, u in don_vi(f, v, method, td)[1]:
             X = ma_tran([u])
-            s = 1.0 if (km and m == "q" and ngoai_mien(X, td)[0]) else diem(mod[m], X)[0]
+            s = 1.0 if (((km and m == "q") or m == "t") and ngoai_mien(X, td)[0]) else diem(mod["q" if m == "t" else m], X)[0]
             out.append((s - sel[m]["thr"], m, f, u))
     return max(out)
 
 
 # 7. Chọn ngưỡng trên tập kiểm định
+def chon_nguong_doan_ma(model_q, s_b, thr_b, s_t, q_grid, fpr_max, sel_q):
+    """Ngưỡng riêng của đoạn mã trong văn bản tự do (Web-Query IF chấm, bản 30/11): nấc SCORE_Q lớn nhất sao cho giá trị tự
+    do của tập kiểm định bị gắn cờ bởi Web-Body (ngưỡng thr_b) hoặc bởi đoạn mã không quá fpr_max, cùng quy tắc với hai mô
+    hình, nhưng không nhạy hơn nấc của Web-Query IF (sel_q): đoạn mã được chấm như một giá trị tham số, và khi phần kiểm định
+    có ít hoặc không có đoạn mã thì quy tắc trên không đủ căn cứ để chọn nấc nhạy hơn.
+    s_b, s_t: điểm Web-Body và điểm đoạn mã cao nhất của từng giá trị tự do (-1 khi không có đoạn mã)."""
+    rows, chon = [], None
+    for q in q_grid:
+        thr = float(np.quantile(model_q["s_tr"], 1 - q))
+        fpr = float(((s_b > thr_b) | (s_t > thr)).mean())
+        rows.append({"SCORE_Q": q, "Ngưỡng": round(thr, 4), "FPR văn bản tự do (%)": round(100 * fpr, 3),
+                     "Giá trị có đoạn mã (%)": round(100 * float((s_t >= 0).mean()), 2)})
+        if fpr <= fpr_max and q <= sel_q["q"]:
+            chon = {"q": q, "thr": thr, "thr_sk": float(np.quantile(model_q["s_sk"], 1 - q))}
+    return pd.DataFrame(rows), chon
+
+
+
 def chon_nguong(model, s_val, d_val, q_grid, fpr_max, truong_ngan=None):
     """Bảng lưới SCORE_Q và ngưỡng chọn được; None nếu không nấc nào đạt fpr_max ở mọi miền."""
     cac_mien = sorted(set(d_val))

@@ -50,6 +50,16 @@ EPISODE_VI = {
     "escalated":    "tăng mức độ",
     "new_behavior": "hành vi đổi dạng",
     "ongoing":      "vẫn tiếp diễn",
+    "confirmed":    "đã đủ bằng chứng",
+    "recurrence":   "tái diễn sau một khoảng yên",
+    "blocked":      "đủ điều kiện chặn tự động",
+}
+# Mức tin cậy do anomaly.py (su_co.py) gán cho loại hành vi: mức của quy tắc theo số bằng chứng, không phải xác nhận tấn công.
+TIN_CAY_VI = {
+    "xac_nhan": "cao (bằng chứng chính và bằng chứng đi kèm)",
+    "suy_luan": "trung bình (một bằng chứng chính)",
+    "thap":     "thấp (chỉ có ngữ cảnh)",
+    "chua_du":  "chưa đủ dấu hiệu",
 }
 
 def _ts(s):
@@ -410,19 +420,35 @@ def build_message(rule, data):
         L.append("🔍 <b>Z-score (nguyên nhân)</b>:")
         for feat, z in reasons:
             vi = (ZSCORE_VI_IN if inbound else ZSCORE_VI).get(feat, "") or ZSCORE_VI.get(feat, "")
+            if (_num(z) or 0.0) < 0:                       # mô tả trong ZSCORE_VI là cho độ lệch dương
+                vi = "thấp hơn lưu lượng nền."
             L.append("• <code>{0}</code> ({1}){2}".format(e(feat), e(z), ": " + e(vi) if vi else ""))
 
-    key, label, tech, basis, rare, notes = suspect(module, reasons, data)
-    txt = e(label) + (", qua dịch vụ hoặc cổng hiếm gặp so với nền" if rare and key != "unknown" else "")
-    cand = ["<code>{0}</code> {1}".format(e(f), e(z)) for f, z in basis] + [e(n) for n in notes]
-    if cand:
-        txt += " (căn cứ: " + ", ".join(cand) + ")"
-    L.append("🎯 <b>Nghi ngờ</b>: " + txt)
+    if data.get("loai"):
+        # anomaly.py mới gán sẵn loại hành vi, kỹ thuật và mức tin cậy (cùng kết luận dùng để quyết định chặn): thẻ chỉ hiển thị.
+        kt = str(data.get("ky_thuat") or "")
+        tech = (kt.split(",") if "," in kt else kt) or None
+        bc = str(data.get("bang_chung") or "")
+        txt = e(data.get("ten_hanh_vi") or data.get("loai"))
+        if bc:
+            txt += " (bằng chứng: " + e(bc) + ")"
+        L.append("🎯 <b>Hành vi</b>: " + txt)
+        L.append("🧪 <b>Tin cậy</b>: " + e(TIN_CAY_VI.get(str(data.get("tin_cay")), data.get("tin_cay") or "")))
+    else:
+        key, label, tech, basis, rare, notes = suspect(module, reasons, data)
+        txt = e(label) + (", qua dịch vụ hoặc cổng hiếm gặp so với nền" if rare and key != "unknown" else "")
+        cand = ["<code>{0}</code> {1}".format(e(f), e(z)) for f, z in basis] + [e(n) for n in notes]
+        if cand:
+            txt += " (căn cứ: " + ", ".join(cand) + ")"
+        L.append("🎯 <b>Nghi ngờ</b>: " + txt)
     head, rest = attack_lines(tech)
     L.append(head)
     L.extend(rest)
 
-    if critical and inbound:
+    if str(data.get("ar_action") or "") == "block":
+        L.append("⛔ <b>Action</b>: anomaly.py phát tín hiệu chặn, Active Response (suricata-drop) tạm chặn {0} trên IPS, tự gỡ khi "
+                 "hết thời hạn chặn. Cần xác minh và xử lý dứt điểm.".format(e(data.get("ar_target") or srcip)))
+    elif critical and inbound:
         L.append("⛔ <b>Action</b>: đã tạm chặn địa chỉ nguồn bên ngoài {0} qua Active Response (suricata-drop) trên IPS, tự gỡ sau 15 giây. Cần xác minh và xử lý dứt điểm.".format(e(srcip)))
     elif critical:
         L.append("⛔ <b>Action</b>: đã tạm cô lập/chặn nguồn {0} qua Active Response (suricata-drop) trên IPS, tự gỡ sau 15 giây. Cần xử lý dứt điểm.".format(e(srcip)))

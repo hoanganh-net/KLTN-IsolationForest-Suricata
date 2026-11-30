@@ -7,3 +7,5 @@ data/*
 __pycache__/
 .ipynb_checkpoints/
 chay_notebook.log
+# Ghi chú nghiên cứu nội bộ
+nghien_cuu/

@@ -1,8 +1,12 @@
 <!--
   DAT TREN: Wazuh MANAGER, trong /var/ossec/etc/ossec.conf (ben trong <ossec_config>).
-  Thay the khoi <active-response> firewall-drop cho rule 100312 BANG hai khoi duoi (hoac them song song).
   Ly do: IPS chay inline AF_PACKET -> goi khong qua iptables FORWARD, nen chan bang LUAT DROP cua
   Suricata moi cat duoc luong. Script `suricata-drop` them luat drop + reload Suricata live.
+  Ban 30/11/2026 (nghien_cuu): anomaly.py tu quyet dinh tin hieu chan (truong ar_action=block, ar_target), Wazuh goi Active
+  Response cho rule 100309 (nhac chan, khong len the) va 100310 (chan kem the). Khong con 100312.
+  timeout: thoi han chan, dat bang ANOMALY_RT_RENOTIFY_S va WEB_AR_REARM_S cua anomaly.py de engine nhac chan dung luc lan chan
+  truoc het han. 15 giay la cau hinh demo; mo phong tren bo du lieu (nghien_cuu/40_THU_NGHIEM.md) cho thay 15 giay chi phu
+  khoang mot nua thoi gian cua mot dot lam ngap dai, 300 giay phu phan lon.
 -->
 
 <!-- 1) Khai bao command dung script suricata-drop. timeout_allowed=yes de Wazuh goi "delete" khi het timeout. -->
@@ -12,21 +16,11 @@
   <timeout_allowed>yes</timeout_allowed>
 </command>
 
-<!-- 2) Active response: 100312 (CRITICAL) -> chay suricata-drop tren agent IPS (003), chan 15s roi tu go. -->
+<!-- 2) Active response: 100309, 100310 (tin hieu chan cua anomaly.py) -> suricata-drop tren agent IPS (003). -->
 <active-response>
   <command>suricata-drop</command>
   <location>defined-agent</location>
   <agent_id>003</agent_id>
-  <rules_id>100312</rules_id>
-  <timeout>15</timeout>
-</active-response>
-
-<!-- 3) Active response: 100309 (nghi do mat khau / lam ngap tu nguon don) -> suricata-drop tren agent IPS (003),
-     chan 15s roi tu go. Cung command/timeout voi 100312; khac la kich som tren MOT hanh vi thay vi cho du so lan tai dien. -->
-<active-response>
-  <command>suricata-drop</command>
-  <location>defined-agent</location>
-  <agent_id>003</agent_id>
-  <rules_id>100309</rules_id>
+  <rules_id>100309,100310</rules_id>
   <timeout>15</timeout>
 </active-response>

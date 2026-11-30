@@ -5,13 +5,17 @@ from urllib.parse import unquote_plus, urlsplit, parse_qsl
 import numpy as np
 from common import (WHITELIST_PATH, _chon_cot, _emit, _load_whitelist, _open, _score,
                     _severity, _tail_lines, _tail_start, _tail_warm, _thr_q, explain, zscore)
+import su_co
 
 
 
+# Móc ghi mọi lần chấm vượt ngưỡng, kể cả lần chỉ cộng dồn vào sự cố (kênh dữ liệu theo dõi, không lên Wazuh). Đặt
+# ANOMALY_TELEMETRY=<tệp> để ghi ra tệp JSONL; bộ đánh giá đặt thẳng hàm vào đây. Không ảnh hưởng logic chấm hay báo.
+_HOOK_SU_KIEN = None
 # ---- Behavior-IF: bản ghi flow ----
 def _build_behavior(model_path="net_if_model.joblib"):
-    VICTIM_NETS = [ipaddress.ip_network("192.168.10.0/24")]
-    MGMT_NETS   = [ipaddress.ip_network("192.168.20.0/24")]
+    VICTIM_NETS = su_co.VICTIM_NETS                            # vùng mạng khai báo một chỗ trong su_co.py
+    MGMT_NETS   = su_co.MGMT_NETS
     EXCLUDE_PORTS = {0, 53, 5353, 5355, 137, 138, 123}
     EXCLUDE_SRC = set()
     MIN_CONN = 1
@@ -23,13 +27,30 @@ def _build_behavior(model_path="net_if_model.joblib"):
     I_N_PORTS = FEATS.index("log_n_ports")                     # log1p(số cổng đích khác nhau)
     I_PEAK = FEATS.index("log_peak_cpm")                       # tần suất kết nối đỉnh/phút: nhận nguồn dồn dập (brute/flood)
     I_SVC = FEATS.index("svc_rarity")                          # độ hiếm dịch vụ: tách brute (dịch vụ hiếm) khỏi flood (dịch vụ nền)
-    I_NCONN = FEATS.index("log_n_conn")                        # số kết nối: tách dò đăng nhập (nhiều kết nối lặp) khỏi phơi lộ dịch vụ lạ (vài kết nối)
-    BRUTE_NCONN_Z = float(os.environ.get("ANOMALY_BRUTE_NCONN_Z", "2.0"))  # ngưỡng z log_n_conn để gán brute, tách khỏi phơi lộ
+    # Số kết nối tối thiểu tới CÙNG MỘT dịch vụ hiếm (cùng cổng, độ hiếm lệch z > 2) trong cửa sổ để gán brute: tách dò đăng
+    # nhập (kết nối lặp) khỏi phơi lộ dịch vụ lạ (một kết nối lẻ). Đếm riêng luồng tới dịch vụ hiếm nên lưu lượng web nền
+    # của cùng nguồn không làm loãng hay thổi phồng số đếm.
+    BRUTE_MIN_CONN = int(os.environ.get("ANOMALY_BRUTE_MIN_CONN", "3"))
+    # Cửa sổ chiều vào đã báo vẫn được dựng lại khi có thêm luồng để xét nhãn brute/flood, vì ngưỡng chiều vào thấp nên cửa
+    # sổ thường vượt ngưỡng ngay từ luồng đầu, lúc chưa đủ kết nối để nhận ra dò đăng nhập. ANOMALY_LABEL_TRACK=0 để tắt.
+    THEO_NHAN = os.environ.get("ANOMALY_LABEL_TRACK", "1") != "0"
+    # Sự cố đã mang nhãn brute/flood mà hành vi còn tiếp diễn thì được báo lại (trạng thái "ongoing") khi cửa sổ bị gắn cờ
+    # mang nhãn đó bắt đầu sau lần báo nhãn trước ít nhất NHAC_NHAN_S giây, để rule 100309 chặn lại nguồn khi lần chặn trước
+    # hết hạn. Đặt bằng <timeout> của Active Response cho 100309 (cấu hình hiện tại 15 giây). 0 là tắt: chỉ báo nhãn một lần.
+    NHAC_NHAN_S = float(os.environ.get("ANOMALY_RT_RENOTIFY_S") or 15)
+    # Lượt lặp lại trên cùng cặp sau ít nhất TAI_DIEN_S giây không có cửa sổ bị gắn cờ được báo thành cập nhật "recurrence"
+    # của sự cố đang mở thay vì bị gom im lặng. 0 là tắt.
+    TAI_DIEN_S = float(os.environ.get("ANOMALY_RT_RECUR_S") or 300)
+    su_co.BRUTE_MIN_CONN = BRUTE_MIN_CONN
+    _tele_path = os.environ.get("ANOMALY_TELEMETRY")
+    _tele = open(_tele_path, "a", encoding="utf-8") if _tele_path else None
     DPORTS_MAX = 10                                            # số cổng đích tối đa liệt kê kèm cảnh báo (thẻ chỉ dùng khi ít cổng)
     _TZ = re.compile(r"([+-]\d{2})(\d{2})$")
     WL_IPS, WL_NETS = _load_whitelist(WHITELIST_PATH)
     print(f"[BEHAVIOR-IF] danh sách loại trừ: {len(WL_IPS) + len(WL_NETS)} mục"
           + (f" từ {os.path.abspath(WHITELIST_PATH)}" if WL_IPS or WL_NETS else f" (không thấy {WHITELIST_PATH})"), flush=True)
+    print("[BEHAVIOR-IF] dịch vụ công khai (độ hiếm như dịch vụ chiều vào phổ biến nhất): "
+          + (", ".join(k.replace("|", " ") for k in sorted(su_co.CONG_KHAI)) or "không khai báo"), flush=True)
 
     def whitelisted(ip):
         if ip in WL_IPS: return True
@@ -56,12 +77,7 @@ def _build_behavior(model_path="net_if_model.joblib"):
             return a.is_multicast or a.is_reserved or a.is_loopback or a.is_link_local or a.is_unspecified
         except (ValueError, TypeError): return True
 
-    def zone(ip):
-        try: a = ipaddress.ip_address(ip)
-        except (ValueError, TypeError): return "ext"
-        if any(a in n for n in VICTIM_NETS): return "victim"
-        if any(a in n for n in MGMT_NETS):   return "mgmt"
-        return "ext"
+    zone = su_co.zone                                          # victim / mgmt / ext, cùng định nghĩa với notebook
 
     def keep_pair(s, d):
         # Hai chiều chấm theo bên khởi tạo: chiều ra dùng tham chiếu "out", chiều vào dùng tham chiếu "inbound" (nếu có).
@@ -163,7 +179,7 @@ def _build_behavior(model_path="net_if_model.joblib"):
         st = parse(fl.get("start"))
         if st is None: return None
         en = parse(fl.get("end")) or st
-        key = svc_key(direction, zone(other), o.get("proto") or "", dp)
+        key = su_co.khoa_do_hiem(svc_key(direction, zone(other), o.get("proto") or "", dp), rar_counts)  # dịch vụ công khai
         return (s, d), (st, fl.get("bytes_toserver", 0) or 0, fl.get("bytes_toclient", 0) or 0,
                         max(0.0, en - st), dp, _is_incomplete(o), rarity_of(key, rar_counts, rar_total))
 
@@ -199,26 +215,6 @@ def _build_behavior(model_path="net_if_model.joblib"):
         mi = _chon_cot(rt["inbound"], FEATS, "Behavior-IF chiều vào") if rt.get("inbound") else None
         return mo, mi, rt
 
-    def _nhan_hanh_vi(x, m, direction, zone_src):
-        """Đoán hành vi thô để CHỌN phản ứng, không phải phân loại tấn công chuẩn. scan: chạm nhiều cổng (bề rộng)
-        -> chỉ quan sát, không chặn. brute: nguồn VÙNG NGOÀI dòm một dịch vụ hiếm (vd SSH) VÀ mở nhiều kết nối lặp
-        (z log_n_conn vượt ngưỡng) -> dò mật khẩu; đòi thêm số kết nối để một kết nối lẻ tới dịch vụ lạ không bị
-        nhầm thành brute, và chốt vùng ngoài để không chặn quản trị viên hợp lệ vốn tới từ vùng mgmt. flood: dịch vụ
-        nền, tần suất cực cao từ một nguồn đơn chiều vào. Dịch vụ hiếm mà KHÔNG kèm số kết nối hay tần suất bất thường
-        thì không gán nhãn: đó chỉ là phơi lộ dịch vụ lạ, để thẻ rơi về "newsvc" và rule về 100307 (báo, không chặn).
-        Chỉ xét chiều vào để IP nguồn là bên khởi tạo bên ngoài, không bao giờ tự chặn máy nạn nhân."""
-        n_ports = int(round(math.expm1(float(x[I_N_PORTS]))))
-        if n_ports >= 6:
-            return "scan"
-        if direction != "in" or n_ports > 3:
-            return ""
-        z = zscore(x, m["med"], m["scale"])
-        if zone_src == "ext" and float(z[I_SVC]) > 2.0 and float(z[I_NCONN]) > BRUTE_NCONN_Z:  # dịch vụ hiếm + nhiều kết nối lặp -> dò mật khẩu
-            return "brute"
-        if float(z[I_PEAK]) > 2.0:                            # dịch vụ nền, tần suất cực cao -> làm ngập
-            return "flood"
-        return ""                                             # dịch vụ hiếm đơn thuần: không gán, thẻ về "newsvc" (phơi lộ dịch vụ lạ)
-
     def _dai(giay):
         """Độ dài cửa sổ để hiển thị: theo phút khi tròn phút, còn lại theo giây."""
         giay = int(giay)
@@ -228,9 +224,11 @@ def _build_behavior(model_path="net_if_model.joblib"):
         src, dst, other, n, off, b, top = key[:7]
         zs = zone(src)
         direction = "out" if zs == "victim" else "in"
-        beh = _nhan_hanh_vi(x, m, direction, zs)
+        n_lap = int(key[9]) if len(key) > 9 else 0
+        extra = dict(extra or {})
+        beh = extra.pop("_behavior", "")                        # nhãn do su_co gán: scan, hoặc brute/flood khi có tín hiệu chặn
         _emit({"module": "anomaly_if_rt", "time": datetime.now().isoformat(timespec="seconds"),
-               "src_ip": src, "dest_ip": dst, "ext_ip": other, "n_conn": int(n),
+               "src_ip": src, "dest_ip": dst, "ext_ip": other, "n_conn": int(n), "n_rep": n_lap,
                "direction": direction, "dport_top": top,
                "n_ports": int(round(math.expm1(float(x[I_N_PORTS])))),
                "dports": ",".join(str(p) for p in key[8]) if len(key) > 8 else "",
@@ -240,27 +238,11 @@ def _build_behavior(model_path="net_if_model.joblib"):
                **({"behavior": beh} if beh else {}),
                "reasons": reasons if reasons is not None else explain(x, m["med"], m["scale"], FEATS), **(extra or {})})
 
-    def _su_co_rt(ep, p, ws, sc, t, reasons, QUIET, cua_so_moi=True):
-        """Chính sách báo: mở sự cố mới khi cặp đã yên quá QUIET; trong sự cố chỉ báo lại khi tăng lên high hoặc đặc trưng
-        lệch nhất đổi sang đặc trưng chưa gặp, không nhắc lại định kỳ. Trả (trạng thái hoặc None, sự cố)."""
-        sev, top = _severity(sc, t), (reasons[0][0] if reasons else "")
-        e = ep.get(p)
-        if e is None or ws - e["last"] > QUIET:
-            e = ep[p] = {"id": f"{p[0]}>{p[1]}@{_iso(ws)}", "start": ws, "last": ws, "n": 1, "sev": sev, "tops": {top}}
-            return "new", e
-        if cua_so_moi: e["n"] += 1
-        e["last"] = max(e["last"], ws)
-        if sev == "high" and e["sev"] != "high": state = "escalated"
-        elif top and top not in e["tops"]: state = "new_behavior"
-        else: state = None
-        e["tops"].add(top)
-        if sev == "high": e["sev"] = "high"
-        return state, e
-
-    def _cua_so_rt(P, W, H, han_fn, bo_qua, da_thay=None):
+    def _cua_so_rt(P, W, H, han_fn, bo_qua, da_thay=None, rar_cut=None):
         """Cửa sổ từ P[(nguồn, đích)] = [(row, thời điểm tới)], chỉ lấy luồng tới không muộn hơn han_fn(ws);
         khóa bị bo_qua loại thì bỏ. da_thay (từ điển khóa -> số luồng ở lần chấm trước): cửa sổ không có thêm luồng thì
-        không dựng lại. Phần tử thứ tám của khóa là lúc bắt đầu của luồng sớm nhất, dùng tính lat_s."""
+        không dựng lại. Phần tử thứ tám của khóa là lúc bắt đầu của luồng sớm nhất, dùng tính lat_s. Phần tử cuối là số
+        kết nối nhiều nhất tới cùng một cổng có độ hiếm dịch vụ vượt rar_cut (kết nối lặp tới dịch vụ hiếm, dùng gán brute)."""
         keys, X = [], []
         for (s, d), items in P.items():
             for off in range(0, W, H):
@@ -282,8 +264,12 @@ def _build_behavior(model_path="net_if_model.joblib"):
                         da_thay[(s, d, off, b)] = dau_vet
                     c = list(zip(*rws))
                     X.append(feature_vector(c[0], c[1], c[2], c[3], c[4], c[5], c[6]))
-                    keys.append((s, d, ext_ip(s, d), len(rws), off, b, int(collections.Counter(c[4]).most_common(1)[0][0]),
-                                 min(c[0]), sorted({int(p) for p in c[4]})[:DPORTS_MAX]))
+                    lap = collections.Counter(int(p) for p, r in zip(c[4], c[6]) if rar_cut is not None and r > rar_cut)
+                    # (cổng đích chính, số kết nối tới nó); bằng nhau thì lấy cổng nhỏ hơn, như notebook
+                    top = max(collections.Counter(int(p) for p in c[4]).items(), key=lambda kv: (kv[1], -kv[0]))
+                    keys.append((s, d, ext_ip(s, d), len(rws), off, b, top[0],
+                                 min(c[0]), sorted({int(p) for p in c[4]})[:DPORTS_MAX], max(lap.values()) if lap else 0,
+                                 top[1]))
         return keys, (np.array(X) if X else np.empty((0, len(FEATS))))
 
     def _tham_so(m, rt, score_q=None):
@@ -296,20 +282,34 @@ def _build_behavior(model_path="net_if_model.joblib"):
         yen = float(ov) * 60 if ov else float(m.get("quiet_s", rt.get("quiet_s", 900)))
         return types.SimpleNamespace(m=m, W=W, H=H, D=float(rt["delay_s"]), quiet=max(yen, float(H)),
                                      rescore=bool(m.get("rescore", False)), thr=_thr_q(m, score_q),
-                                     buf=[], fired=set(), done=set(), seen={}, ep={}, last_note=0.0)
+                                     buf=[], fired=set(), done=set(), seen={}, ep={}, last_note=0.0,
+                                     theo_nhan=False, het_nhan=set(), rar_cut=_rar_cut(m),
+                                     idx=np.array([FEATS.index(f) for f in m["feats"]]), ten=list(m["feats"]))
+
+    def _rar_cut(m):
+        """Độ hiếm dịch vụ của một luồng coi là hiếm: lệch quá 2 thang so với trung vị svc_rarity của tham chiếu."""
+        sc = float(m["scale"][I_SVC])
+        return float(m["med"][I_SVC]) + 2.0 * (sc if sc >= 1e-9 else 1.0)
 
     def rt_engine(mo, mi, rt, score_q=None, score_q_in=None, phat=None):
         """Bộ xử lý: doc(dòng) nhận dòng eve.json mới, cập nhật đồng hồ chung, rồi với từng chiều chấm lại các cửa sổ chưa
         chốt vừa có thêm luồng và gọi phat(...) cho lần chấm vượt ngưỡng; trạng thái None là cộng dồn vào sự cố đang mở,
         không báo. Cửa sổ đã vượt ngưỡng chỉ được chấm tiếp khi tham chiếu đặt rescore (chiều ra)."""
         C = {"out": _tham_so(mo, rt, score_q)}
-        if mi is not None: C["in"] = _tham_so(mi, rt, score_q_in)
+        if mi is not None:
+            C["in"] = _tham_so(mi, rt, score_q_in)
+            C["in"].theo_nhan = THEO_NHAN                    # nhãn brute/flood chỉ gán cho chiều vào
         rc, rtot = mo["rarity_counts"], mo["rarity_total"]
         rar_in = (mi["rarity_counts"], mi["rarity_total"]) if mi is not None else None
         s = types.SimpleNamespace(clock=None, t_from=None, n_alert=0, C=C, thr_o=C["out"].thr,
                                   thr_i=C["in"].thr if "in" in C else None, im_lang=False)
 
         def mac_dinh(kk, x, sc, mm, t, W, extra, state, reasons):
+            if _HOOK_SU_KIEN is not None: _HOOK_SU_KIEN(kk, sc, state, extra, W, s.clock)
+            if _tele is not None and not s.im_lang:
+                _tele.write(json.dumps({"src": kk[0], "dst": kk[1], "window_start": _iso(kk[5] * W + kk[4]), "score": round(sc, 4),
+                                        "state": state or "", "loai": extra.get("loai"), "tin_cay": extra.get("tin_cay"),
+                                        "clock": s.clock}) + "\n"); _tele.flush()
             if state is not None and not s.im_lang:
                 s.n_alert += 1
                 _emit_rt(kk, x, sc, mm, t, W, extra, reasons)
@@ -322,24 +322,39 @@ def _build_behavior(model_path="net_if_model.joblib"):
             for pk, item in c.buf: P[pk].append(item)
 
             def bo_qua(k, ws):
-                if ws < s.t_from or k in c.done or (k in c.fired and not c.rescore):
+                # Cửa sổ đã gắn cờ vẫn được dựng lại khi có thêm luồng để xét lại loại hành vi, mức tin cậy và tín hiệu chặn
+                # (su_co.xet với cua_so_moi=False), nhưng không tính thành cửa sổ mới của sự cố.
+                if ws < s.t_from or k in c.done:
                     return True
                 if clock > ws + W + D:                           # lần chấm cuối của cửa sổ này
                     c.done.add(k)
                 return False
-            keys, X = _cua_so_rt(P, W, c.H, lambda ws: min(clock, ws + W + D), bo_qua, c.seen)
+            keys, X = _cua_so_rt(P, W, c.H, lambda ws: min(clock, ws + W + D), bo_qua, c.seen, c.rar_cut)
             if len(X):
                 diem = _score(c.m, X)
                 for i in sorted(np.flatnonzero(diem > c.thr), key=lambda i: keys[i][5] * W + keys[i][4]):
                     kk = keys[i]; k4 = (kk[0], kk[1], kk[4], kk[5]); sc = float(diem[i])
                     moi = k4 not in c.fired
-                    c.fired.add(k4)
                     ws = kk[5] * W + kk[4]
-                    reasons = explain(X[i], c.m["med"], c.m["scale"], FEATS)
-                    state, e = _su_co_rt(c.ep, (kk[0], kk[1]), ws, sc, c.thr, reasons, c.quiet, moi)
+                    zs = zone(kk[0])
+                    huong = "out" if zs == "victim" else "in"
+                    pl = su_co.phan_loai(X[i], c.m["med"], c.m["scale"], huong, zs, zone(kk[1]), kk[6], kk[10])
+                    chan = c.theo_nhan and su_co.chan_duoc(pl, zs)
+                    c.fired.add(k4)
+                    state, e, phat_chan = su_co.xet(c.ep, (kk[0], kk[1]), ws, _severity(sc, c.thr), pl, c.quiet,
+                                                    TAI_DIEN_S, NHAC_NHAN_S, chan, cua_so_moi=moi)
+                    e.setdefault("id", f"{kk[0]}>{kk[1]}@{_iso(e['start'])}")
+                    reasons = explain(X[i][c.idx], np.asarray(c.m["med"])[c.idx], np.asarray(c.m["scale"])[c.idx], c.ten)
+                    kt = pl["ky_thuat"]
                     extra = {"episode": e["id"], "episode_state": state or "", "episode_start": _iso(e["start"]),
                              "episode_windows": e["n"], "t_det_s": round(clock - ws, 1),
-                             "lat_s": round(time.time() - kk[7], 1)}
+                             "lat_s": round(time.time() - kk[7], 1),
+                             "loai": pl["loai"], "ten_hanh_vi": su_co.TEN[pl["loai"]], "tin_cay": pl["tin_cay"],
+                             "ky_thuat": kt if isinstance(kt, str) else (",".join(kt) if kt else ""),
+                             "bang_chung": "; ".join(pl["bang_chung"]),
+                             "_behavior": pl["loai"] if (pl["loai"] == "scan" or phat_chan) else ""}
+                    if phat_chan:
+                        extra.update({"ar_action": "block", "ar_target": kk[0], "ar_reason": pl["loai"]})
                     (phat or mac_dinh)(kk, X[i], sc, c.m, c.thr, W, extra, state, reasons)
             lo = clock - (W + c.H + D + 60)                      # cắt luồng của các cửa sổ đã chốt
             c.buf = [it for it in c.buf if it[1][0][0] >= lo]
@@ -351,6 +366,7 @@ def _build_behavior(model_path="net_if_model.joblib"):
             c.fired = {k for k in c.fired if k[3] >= bmin}
             c.done = {k for k in c.done if k[3] >= bmin}
             c.seen = {k: v for k, v in c.seen.items() if k[3] >= bmin}
+            c.het_nhan = {k for k in c.het_nhan if k[3] >= bmin}
             for p in [p for p, e in c.ep.items() if clock - e["last"] > c.quiet + W + D]:
                 c.ep.pop(p)
 
@@ -388,19 +404,31 @@ def _build_behavior(model_path="net_if_model.joblib"):
             if m is None: continue
             c = _tham_so(m, rt, sq)
             P = {k: [(r, 0.0) for r in v] for k, v in Pr.items() if (zone(k[0]) == "victim") == (d == "out")}
-            keys, X = _cua_so_rt(P, c.W, c.H, lambda ws: np.inf, lambda k, ws: False)
+            keys, X = _cua_so_rt(P, c.W, c.H, lambda ws: np.inf, lambda k, ws: False, rar_cut=c.rar_cut)
             if not len(X):
                 print(f"[BEHAVIOR-IF] chiều {'ra' if d == 'out' else 'vào'}: không có cửa sổ nào để chấm."); continue
             diem = _score(m, X); n = 0
             gan_co = sorted(np.flatnonzero(diem > c.thr), key=lambda i: keys[i][5] * c.W + keys[i][4])
             for i in gan_co:
                 kk = keys[i]; ws = kk[5] * c.W + kk[4]
-                reasons = explain(X[i], m["med"], m["scale"], FEATS)
-                state, e = _su_co_rt(c.ep, (kk[0], kk[1]), ws, float(diem[i]), c.thr, reasons, c.quiet)
+                zs = zone(kk[0])
+                reasons = explain(X[i][c.idx], np.asarray(m["med"])[c.idx], np.asarray(m["scale"])[c.idx], c.ten)
+                pl = su_co.phan_loai(X[i], m["med"], m["scale"], d, zs, zone(kk[1]), kk[6], kk[10])
+                chan = d == "in" and THEO_NHAN and su_co.chan_duoc(pl, zs)
+                state, e, phat_chan = su_co.xet(c.ep, (kk[0], kk[1]), ws, _severity(float(diem[i]), c.thr), pl, c.quiet,
+                                                TAI_DIEN_S, NHAC_NHAN_S, chan)
+                e.setdefault("id", f"{kk[0]}>{kk[1]}@{_iso(e['start'])}")
                 if state is not None:
                     n += 1
-                    _emit_rt(kk, X[i], float(diem[i]), m, c.thr, c.W, {"episode": e["id"], "episode_state": state,
-                             "episode_start": _iso(e["start"]), "episode_windows": e["n"]}, reasons)
+                    kt = pl["ky_thuat"]
+                    ex = {"episode": e["id"], "episode_state": state, "episode_start": _iso(e["start"]),
+                          "episode_windows": e["n"], "loai": pl["loai"], "ten_hanh_vi": su_co.TEN[pl["loai"]],
+                          "tin_cay": pl["tin_cay"], "ky_thuat": kt if isinstance(kt, str) else (",".join(kt) if kt else ""),
+                          "bang_chung": "; ".join(pl["bang_chung"]),
+                          "_behavior": pl["loai"] if (pl["loai"] == "scan" or phat_chan) else ""}
+                    if phat_chan:
+                        ex.update({"ar_action": "block", "ar_target": kk[0], "ar_reason": pl["loai"]})
+                    _emit_rt(kk, X[i], float(diem[i]), m, c.thr, c.W, ex, reasons)
             print(f"[BEHAVIOR-IF] chiều {'ra' if d == 'out' else 'vào'}: {len(keys)} cửa sổ {_dai(c.W)}, {len(gan_co)} vượt ngưỡng "
                   f"({c.thr:.4f}), {n} cảnh báo sau khi gom sự cố")
 
@@ -453,7 +481,8 @@ def _build_behavior(model_path="net_if_model.joblib"):
         for d, c in s.C.items():
             print(f"[BEHAVIOR-IF live] chiều {'ra' if d == 'out' else 'vào'}: cửa sổ {_dai(c.W)}, trượt {_dai(c.H)}, chốt sau "
                   f"{c.D:.0f}s | ngưỡng {c.thr:.4f} | gom sự cố {int(c.quiet) // 60}'"
-                  + (" | chấm tiếp cửa sổ đã vượt ngưỡng" if c.rescore else ""), flush=True)
+                  + (" | chấm tiếp cửa sổ đã vượt ngưỡng" if c.rescore else "")
+                  + (f" | báo lại nhãn brute/flood sau {NHAC_NHAN_S:.0f}s" if c.theo_nhan and NHAC_NHAN_S > 0 else ""), flush=True)
         print(f"[BEHAVIOR-IF live] chấm lại mỗi {iv}s", flush=True)
         st = khoi_dong_am(s, path, float(iv))
         while True:

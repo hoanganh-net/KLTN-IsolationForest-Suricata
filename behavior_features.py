@@ -4,12 +4,18 @@ Module không giữ trạng thái: bảng độ hiếm, tham chiếu và ngưỡ
 cửa sổ riêng (CUA_SO), cửa sổ được chấm theo thời điểm luồng tới engine (mục 5) trên các cột FEATS_RT của chiều đó."""
 
 import math
+import os
+import sys
 
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest as SkIF
 
 from isolationforest import IsolationForest
+
+# Lớp sau IF (phân loại hành vi, chính sách sự cố) nằm ở suricata/anomaly/su_co.py, dùng chung với anomaly.py.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "suricata", "anomaly"))
+import su_co  # noqa: E402
 
 # 1. Đọc bản ghi flow
 COLS = ["start", "end", "src", "dst", "dport", "proto", "bytes_toserver", "bytes_toclient",
@@ -48,9 +54,10 @@ def rarity_of(key, rar_counts, rar_total):
 
 
 def rar_of(d, rar_counts, rar_total):
-    """Độ hiếm dịch vụ của từng luồng."""
+    """Độ hiếm dịch vụ của từng luồng. Kết nối từ vùng ngoài tới dịch vụ công khai (su_co.CONG_KHAI) tra theo khóa chiều vào
+    phổ biến nhất, như runtime."""
     keys = svc_keys(d)
-    table = {k: rarity_of(k, rar_counts, rar_total) for k in keys.unique()}
+    table = {k: rarity_of(su_co.khoa_do_hiem(k, rar_counts), rar_counts, rar_total) for k in keys.unique()}
     return keys.map(table).to_numpy(float)
 
 
@@ -67,9 +74,14 @@ FEATS = ["log_n_conn", "sqrt_mb_out", "sqrt_mb_in", "frac_out", "log_throughput"
 CUA_SO = {"out": (0.5, 0.25), "in": (0.5, 0.25)}             # (độ dài cửa sổ, bước trượt), phút
 RT_DELAY_S, RT_STEP_S = 75, 10
 RT_QUIET_S = {"out": 900, "in": 900}                         # sự cố đóng sau chừng này giây không còn cửa sổ vượt ngưỡng
-CHAM_TIEP = {"out": False, "in": False}                      # cửa sổ đã vượt ngưỡng không được chấm tiếp
+CHAM_TIEP = {"out": False, "in": False}                      # cửa sổ đã vượt ngưỡng không mở thêm cửa sổ mới của sự cố
+# Cửa sổ đã vượt ngưỡng vẫn được xét lại mỗi lần có thêm luồng: loại hành vi, mức tin cậy, tín hiệu chặn (su_co.xet).
+XET_LAI = True
+RT_RECUR_S = 300                                             # cập nhật "recurrence" sau chừng này giây yên (ANOMALY_RT_RECUR_S)
+RT_RENOTIFY_S = 15                                           # nhắc tín hiệu chặn (ANOMALY_RT_RENOTIFY_S)
 # Cột rừng học theo từng chiều. Cả hai chiều dùng 5 cột của hành vi dồn dập; chiều ra thêm sqrt_mb_out và sqrt_mb_in để thấy
-# lượt tải lên, tải về có tổng dung lượng lớn bất thường. Các đại lượng còn lại của FEATS chỉ ghi kèm để diễn giải.
+# lượt tải lên, tải về có tổng dung lượng lớn bất thường. Các đại lượng còn lại của FEATS không vào rừng, chỉ làm bằng chứng
+# khi phân loại hành vi (su_co.phan_loai); phần diễn giải (top_dac_trung, explain() của anomaly.py) chỉ xét cột rừng.
 FEATS_RT = {"out": ["log_peak_cpm", "log_throughput", "log_n_ports", "frac_incomplete", "svc_rarity", "sqrt_mb_out",
                     "sqrt_mb_in"],
             "in": ["log_peak_cpm", "log_throughput", "log_n_ports", "frac_incomplete", "svc_rarity"]}
@@ -204,7 +216,12 @@ def _cua_so_luoi(M, span, off, bucket, sel):
     tot = bts[ix] + btc[ix]
     _, mean_t, std_t = _nhom_mean_std(tot, g, G)
     cv_t = np.divide(std_t, mean_t, out=np.zeros(G), where=mean_t > 0)
-    nports = np.bincount(np.unique(g.astype("int64") * 70000 + dport[ix]) // 70000, minlength=G)
+    khoa, so = np.unique(g.astype("int64") * 70000 + dport[ix], return_counts=True)
+    nports = np.bincount(khoa // 70000, minlength=G)
+    o2 = np.lexsort((-so, khoa // 70000))                     # trong mỗi cửa sổ: cổng có nhiều kết nối nhất (cổng nhỏ trước khi bằng)
+    dau2 = o2[np.r_[True, np.diff(khoa[o2] // 70000) != 0]]
+    dport_top = np.zeros(G, "int64"); n_top = np.zeros(G, "int64")
+    dport_top[khoa[dau2] // 70000] = khoa[dau2] % 70000; n_top[khoa[dau2] // 70000] = so[dau2]
     F = pd.DataFrame({
         "log_n_conn": np.log1p(cnt),
         "sqrt_mb_out": np.sqrt(bo / 1e6),
@@ -226,7 +243,8 @@ def _cua_so_luoi(M, span, off, bucket, sel):
         for gg, s in rr.groupby("g")["r"]:
             runs[gg] = "|".join(s)
     K = pd.DataFrame({"src": M["src"][f0], "dst": M["dst"][f0], "direction": M["dirn"][f0], "bucket": bucket[f0],
-                      "off": off, "n_conn": cnt, "t0": st[lo], "runs": runs, "cap": M["pair"][f0], "f0": f0})
+                      "off": off, "n_conn": cnt, "t0": st[lo], "runs": runs, "cap": M["pair"][f0], "f0": f0,
+                      "dport_top": dport_top, "n_top": n_top})
     return pd.concat([K, F], axis=1)
 
 
@@ -248,7 +266,8 @@ def windows_nhanh(d, rar_counts, rar_total, win_min, hop_min, arrival=None, dela
 
 def top_dac_trung(Xw, med, scale, clip=50.0):
     """Đặc trưng lệch xa nhất, đúng như phần tử đầu của explain() trong anomaly.py: |z| lớn nhất theo z = (x - median)/thang,
-    chặn ở clip, bằng nhau thì lấy đặc trưng đứng trước; trả chỉ số trong FEATS, -1 khi |z| lớn nhất không quá 1."""
+    chặn ở clip, bằng nhau thì lấy đặc trưng đứng trước; trả chỉ số theo cột của Xw, -1 khi |z| lớn nhất không quá 1.
+    Gọi với các cột rừng của chiều đang xét (IDX_RT), như anomaly.py."""
     sc = np.where(np.asarray(scale, float) < 1e-9, 1.0, scale)
     z = np.clip((np.asarray(Xw, float) - med) / sc, -clip, clip)
     if not len(z):
@@ -260,29 +279,6 @@ def top_dac_trung(Xw, med, scale, clip=50.0):
 def muc_do(score_, thr):
     """'high' khi điểm vượt ngưỡng từ 15% khoảng còn lại tới 1, như _severity() của anomaly.py; còn lại 'medium'."""
     return np.where((np.asarray(score_, float) - thr) / (1.0 - thr) >= 0.15, "high", "medium")
-
-
-def chinh_sach(cap, ws, batch, sev, top, quiet):
-    """Trạng thái báo của từng lần chấm vượt ngưỡng theo _su_co_rt() của anomaly.py, theo thứ tự engine gặp (lần đọc rồi
-    đầu cửa sổ): 'new', 'escalated', 'new_behavior', hoặc '' khi chỉ cộng dồn vào sự cố đang mở của cặp máy."""
-    cap, ws, batch, sev, top = (np.asarray(a) for a in (cap, ws, batch, sev, top))
-    st = np.full(len(ws), "", object)
-    ep = {}
-    for i in np.lexsort((ws, batch)):
-        e = ep.get(cap[i])
-        if e is None or ws[i] - e["last"] > quiet:
-            ep[cap[i]] = {"last": ws[i], "sev": sev[i], "tops": {top[i]}}
-            st[i] = "new"
-            continue
-        e["last"] = max(e["last"], ws[i])
-        if sev[i] == "high" and e["sev"] != "high":
-            st[i] = "escalated"
-        elif top[i] != -1 and top[i] not in e["tops"]:
-            st[i] = "new_behavior"
-        e["tops"].add(top[i])
-        if sev[i] == "high":
-            e["sev"] = "high"
-    return st
 
 
 def quy_dao(D, rar_counts, rar_total, huong, tach_luot=False):
@@ -314,7 +310,7 @@ def quy_dao(D, rar_counts, rar_total, huong, tach_luot=False):
         b = base[base["_g"] == g]
         m[gid[b["f0"].to_numpy()]] = b.index.to_numpy()
         hang.append(m)
-    R, J, XX = [], [], []
+    R, J, XX, DP, NT = [], [], [], [], []
     for j in range(len(taus)):
         for g, (off, bucket, j_toi, gid) in enumerate(luoi):
             doi = np.unique(gid[j_toi == j])                  # cửa sổ có thêm luồng ở lần chấm này
@@ -324,10 +320,12 @@ def quy_dao(D, rar_counts, rar_total, huong, tach_luot=False):
             R.append(hang[g][gid[w["f0"].to_numpy()]])
             J.append(np.full(len(w), j, "int16"))
             XX.append(w[FEATS].to_numpy(float))
+            DP.append(w["dport_top"].to_numpy()); NT.append(w["n_top"].to_numpy())
     r, jj, X = np.concatenate(R), np.concatenate(J), np.concatenate(XX)
+    dp, nt = np.concatenate(DP), np.concatenate(NT)
     assert (r >= 0).all(), "cửa sổ ở lần chấm sớm phải có ở lần chấm cuối"
     o = np.lexsort((jj, r))
-    r, jj, X = r[o], jj[o], X[o]
+    r, jj, X, dp, nt = r[o], jj[o], X[o], dp[o], nt[o]
     dau = []
     co = np.flatnonzero(M["run"] != "")
     for g, (off, bucket, j_toi, gid) in enumerate(luoi):
@@ -337,7 +335,7 @@ def quy_dao(D, rar_counts, rar_total, huong, tach_luot=False):
                        .groupby(["r", "run"], as_index=False)["j_dau"].min())
     dau = pd.concat(dau, ignore_index=True) if dau else pd.DataFrame({"r": [], "run": [], "j_dau": []})
     ws = (base["bucket"].to_numpy() * span + base["off"].to_numpy()).astype(float)
-    return {"base": base.drop(columns=["_g", "f0"]), "taus": taus, "r": r, "j": jj, "X": X,
+    return {"base": base.drop(columns=["_g", "f0"]), "taus": taus, "r": r, "j": jj, "X": X, "dport_top": dp, "n_top": nt,
             "lo": np.r_[0, np.flatnonzero(np.diff(r)) + 1], "ws": ws, "cap": base["cap"].to_numpy(),
             "gio": (base["t0"].max() - base["t0"].min()) / 3600, "dau": dau, "huong": huong}
 
@@ -345,27 +343,57 @@ def quy_dao(D, rar_counts, rar_total, huong, tach_luot=False):
 def cham_quy_dao(Q, ref):
     """Điểm scikit-learn (s) và đặc trưng lệch nhất (k) của từng lần chấm trong quỹ đạo Q theo tham chiếu ref."""
     Q["s"] = score(ref, Q["X"], "sk")
-    Q["k"] = top_dac_trung(Q["X"], ref["med"], ref["scale"])
+    idx = np.asarray(IDX_RT[Q["huong"]])                         # diễn giải chỉ xét cột rừng của chiều, như explain() của anomaly.py
+    k = top_dac_trung(Q["X"][:, idx], np.asarray(ref["med"], float)[idx], np.asarray(ref["scale"], float)[idx])
+    Q["k"] = np.where(k >= 0, idx[np.maximum(k, 0)], -1).astype("int8")
+    Q["med"], Q["scale"] = np.asarray(ref["med"], float), np.asarray(ref["scale"], float)
     return Q
 
 
-def vuot_nguong(Q, thr, cham_tiep):
-    """Chỉ số các lần chấm vượt ngưỡng được đưa vào chính sách báo: mọi lần vượt khi cửa sổ đã vượt ngưỡng vẫn được chấm
-    tiếp (cham_tiep), còn không thì chỉ lần đầu tiên của mỗi cửa sổ."""
+def vuot_nguong(Q, thr, cham_tiep, xet_lai=XET_LAI):
+    """Chỉ số các lần chấm vượt ngưỡng được đưa vào chính sách báo, xếp theo (cửa sổ, lần chấm): mọi lần vượt khi cửa sổ đã
+    vượt ngưỡng vẫn được chấm tiếp (cham_tiep) hoặc được xét lại khi có thêm luồng (xet_lai, như anomaly.py), còn không thì
+    chỉ lần đầu tiên của mỗi cửa sổ."""
     v = Q["s"] > thr
-    if cham_tiep:
+    if cham_tiep or xet_lai:
         return np.flatnonzero(v)
     dau = np.minimum.reduceat(np.where(v, np.arange(len(v)), len(v)), Q["lo"])
     return dau[dau < len(v)]
 
 
-def bao_rt(Q, ix, thr):
-    """Trạng thái báo của các lần chấm ix. Cửa sổ vượt ngưỡng ở lần chấm cuối được engine xử lý ở lần đọc kế tiếp."""
+def bao_rt(Q, ix, thr, chi_tiet=False):
+    """Trạng thái báo của các lần chấm ix (từ vuot_nguong) theo su_co.xet, như anomaly.py: lần đầu của mỗi cửa sổ mở cửa sổ
+    mới của sự cố, các lần sau là xét lại. Lần chấm được xử lý theo thứ tự engine gặp (lần đọc rồi đầu cửa sổ); cửa sổ vượt
+    ngưỡng ở lần chấm cuối được engine xử lý ở lần đọc kế tiếp. Trả mảng trạng thái ('' khi chỉ cộng dồn); chi_tiet=True
+    trả thêm bảng loại hành vi, tin cậy, kỹ thuật và tín hiệu chặn của từng lần chấm."""
+    ix = np.asarray(ix, "int64")
     r, tau = Q["r"][ix], Q["taus"][Q["j"][ix]].astype(float)
     chot = float(Q["taus"][-1])
     batch = Q["ws"][r] + tau
     batch = np.where(tau == chot, np.ceil(batch / RT_STEP_S) * RT_STEP_S, batch)       # lần chốt: nhịp đọc đầu tiên sau đó
-    return chinh_sach(Q["cap"][r], Q["ws"][r], batch, muc_do(Q["s"][ix], thr), Q["k"][ix], RT_QUIET_S[Q["huong"]])
+    moi = np.r_[True, r[1:] != r[:-1]] if len(r) else np.zeros(0, bool)               # ix xếp theo (cửa sổ, lần chấm)
+    sev = muc_do(Q["s"][ix], thr)
+    huong = Q["huong"]
+    base = Q["base"]
+    src, dst, cap = base["src"].to_numpy()[r], base["dst"].to_numpy()[r], Q["cap"][r]
+    ws = Q["ws"][r]
+    st = np.full(len(ix), "", object)
+    ct = [None] * len(ix)
+    ep = {}
+    for k in np.lexsort((ws, batch)):
+        i = ix[k]
+        zs = su_co.zone(src[k])
+        pl = su_co.phan_loai(Q["X"][i], Q["med"], Q["scale"], huong, zs, su_co.zone(dst[k]), Q["dport_top"][i],
+                             Q["n_top"][i])
+        chan = huong == "in" and su_co.chan_duoc(pl, zs)
+        state, _, phat_chan = su_co.xet(ep, cap[k], ws[k], sev[k], pl, RT_QUIET_S[huong], RT_RECUR_S, RT_RENOTIFY_S, chan,
+                                        cua_so_moi=bool(moi[k]))
+        st[k] = state or ""
+        if chi_tiet:
+            ct[k] = (pl["loai"], pl["tin_cay"], pl["ky_thuat"], phat_chan)
+    if chi_tiet:
+        return st, pd.DataFrame(ct, columns=["loai", "tin_cay", "ky_thuat", "chan"])
+    return st
 
 
 def chon_nguong_rt(ref, Q, q_grid, fa_max):
@@ -381,7 +409,9 @@ def chon_nguong_rt(ref, Q, q_grid, fa_max):
         moi, tat_ca = int(n.get("new", 0)), int((st != "").sum())
         rows.append({"SCORE_Q": q, "Ngưỡng": round(t, 6), "Cửa sổ vượt ngưỡng": int(len(np.unique(Q["r"][ix]))),
                      "Sự cố/giờ": round(moi / Q["gio"], 2), "Cảnh báo nhầm/giờ": round(tat_ca / Q["gio"], 2),
-                     "Tăng mức độ": int(n.get("escalated", 0)), "Đổi dạng": int(n.get("new_behavior", 0))})
+                     "Tăng mức độ": int(n.get("escalated", 0)), "Hành vi mới": int(n.get("new_behavior", 0)),
+                     "Xác nhận": int(n.get("confirmed", 0)), "Tái diễn": int(n.get("recurrence", 0)),
+                     "Nhắc chặn": int(n.get("ongoing", 0))})
         if tat_ca / Q["gio"] <= fa_max:
             sel = {"q": q, "thr_sk": t, "fa_h": tat_ca / Q["gio"]}
     return pd.DataFrame(rows), sel, Q["gio"]
