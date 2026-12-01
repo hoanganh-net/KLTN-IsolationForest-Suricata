@@ -20,7 +20,12 @@
 # MobiFone; máy Windows 192.168.10.202 sinh lưu lượng nền kết nối TLS cổng 8080 tới đây.
 137.59.44.88
 104.16.11.34
+
+# Báo nhầm của nhánh hành vi khi chạy nền ngày 30/11/2026, tác giả thêm để loại: bốn địa chỉ đầu lúc khoảng 14:00,
+# hai địa chỉ cuối lúc khoảng 20:50. Chưa tra tên TLS/DNS của đích; thẻ cảnh báo của các đích này quay lại thì tra rồi ghi tên.
 104.18.95.41
 52.69.71.175
 3.76.113.146
 3.121.66.45
+103.57.114.10
+103.57.112.10
