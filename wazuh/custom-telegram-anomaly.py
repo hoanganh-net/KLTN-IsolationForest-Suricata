@@ -1,10 +1,13 @@
-# -*- coding: utf-8 -*-
 # custom-telegram-anomaly.py: gửi cảnh báo của nhánh bất thường từ Wazuh sang Telegram (parse_mode=HTML).
 # Wazuh truyền argv[1] = tệp alert, argv[2] = chat_id (<api_key>), argv[3] = bot token (<hook_url>).
 # Thẻ: nguồn/đích, diễn giải z-score, loại hành vi và mức tin cậy do anomaly.py gán, kỹ thuật ATT&CK và
 # Mitigations lấy từ attack_v20_playbook.json (không truy cập Internet). Giá trị tham số không đưa lên thẻ.
 
-import sys, os, json, re, html
+import html
+import json
+import os
+import re
+import sys
 from datetime import datetime
 from urllib.parse import urlsplit
 
@@ -30,7 +33,7 @@ def load_attack():
         with open(ATTACK_FILE, encoding="utf-8") as f:
             return json.load(f)
     except Exception as ex:
-        log("Khong doc duoc {0}: {1} -> the chi ghi ma ky thuat, khong co Mitigations".format(ATTACK_FILE, ex))
+        log(f"Khong doc duoc {ATTACK_FILE}: {ex} -> the chi ghi ma ky thuat, khong co Mitigations")
         return None
 
 ATTACK = load_attack()
@@ -71,9 +74,9 @@ def episode_line(data):
     ws, st = data.get("window_start"), str(data.get("episode_state") or "")
     parts = []
     if ws:
-        parts.append("🕒 <b>Cửa sổ</b> từ {0}".format(e(_ts(ws))))
+        parts.append(f"🕒 <b>Cửa sổ</b> từ {e(_ts(ws))}")
     if st:
-        s = "🔁 <b>Sự cố</b>: {0}".format(e(EPISODE_VI.get(st, st)))
+        s = f"🔁 <b>Sự cố</b>: {e(EPISODE_VI.get(st, st))}"
         if st != "new" and data.get("episode_start"):
             s += ", bắt đầu {0}".format(e(_ts(data.get("episode_start"))))
         if data.get("episode_windows"):
@@ -82,7 +85,7 @@ def episode_line(data):
     lat = _num(data.get("lat_s"))
     if data.get("module") == "anomaly_if_rt" and lat is not None and 0 <= lat <= 3600:
         # độ trễ đầu cuối khi chạy live: giờ phát cảnh báo trừ lúc bắt đầu của luồng sớm nhất trong cửa sổ
-        parts.append("⚡ <b>Phát hiện</b> sau {0:.0f} giây kể từ luồng đầu tiên của cửa sổ".format(lat))
+        parts.append(f"⚡ <b>Phát hiện</b> sau {lat:.0f} giây kể từ luồng đầu tiên của cửa sổ")
     elif data.get("module") == "anomaly_if_rt" and _num(data.get("t_det_s")) is not None:
         parts.append("⚡ <b>Phát hiện</b> sau {0:.0f} giây kể từ đầu cửa sổ".format(_num(data.get("t_det_s"))))
     return " | ".join(parts)
@@ -93,10 +96,10 @@ def web_time_line(data):
     parts = []
     rt = data.get("req_time")
     if rt:
-        parts.append("🕒 <b>Thời điểm</b> {0}".format(e(_ts(rt))))
+        parts.append(f"🕒 <b>Thời điểm</b> {e(_ts(rt))}")
     lat = _num(data.get("lat_s"))
     if lat is not None and 0 <= lat <= 3600:
-        parts.append("⚡ <b>Phát hiện</b> sau {0:.0f} giây kể từ khi request được ghi nhận".format(lat))
+        parts.append(f"⚡ <b>Phát hiện</b> sau {lat:.0f} giây kể từ khi request được ghi nhận")
     return " | ".join(parts)
 
 # --- Từ điển 1: diễn giải z-score sang tiếng Việt (11 đặc trưng hành vi + 13 đặc trưng từ vựng web) ---
@@ -177,7 +180,7 @@ def mit_lines(tech, mits):
     shown, more = pick_mits(tech, mits)
     L = ["• {0} {1}".format(e(m["id"]), e(m["name"])) for m in shown]
     if more:
-        L.append("• <i>và {0} mục khác, xem liên kết</i>".format(more))
+        L.append(f"• <i>và {more} mục khác, xem liên kết</i>")
     return L
 
 def attack_lines(tech):
@@ -195,11 +198,11 @@ def attack_lines(tech):
             tac = ", ".join("{0} {1}".format(a["id"], a["name"]) for a in x.get("tactics", []))
             parts.append("{0} / {1} {2}".format(e(tac), e(t), e(x["name"])))
             if x.get("mitigations"):
-                mits.append("<i>{0}</i>:".format(e(t)))
+                mits.append(f"<i>{e(t)}</i>:")
                 mits.extend(mit_lines(t, x["mitigations"]))
             links.append(e(x["url"]))
         ver = (ATTACK or {}).get("attack_version", "")
-        head = "🧭 <b>ATT&amp;CK v{0} (ứng viên)</b>: ".format(e(ver)) + " | ".join(parts)
+        head = f"🧭 <b>ATT&amp;CK v{e(ver)} (ứng viên)</b>: " + " | ".join(parts)
         rest = []
         if mits:
             rest.append("🛡 <b>Mitigations (ATT&amp;CK)</b>:")
@@ -209,7 +212,7 @@ def attack_lines(tech):
         return head, rest
     t = (ATTACK or {}).get("techniques", {}).get(tech)
     if not t:
-        return "🧭 <b>ATT&amp;CK</b>: {0}".format(e(tech)), []
+        return f"🧭 <b>ATT&amp;CK</b>: {e(tech)}", []
     ver = ATTACK.get("attack_version", "")
     tac = ", ".join("{0} {1}".format(x["id"], x["name"]) for x in t.get("tactics", []))
     head = "🧭 <b>ATT&amp;CK v{0}</b>: {1} / {2} {3}".format(e(ver), e(tac), e(tech), e(t["name"]))
@@ -237,9 +240,9 @@ def web_location(data):
     loc = str(data.get("location") or "")
     part, _, name = loc.partition(":")
     where = {"query": "tham số truy vấn", "body": "trường thân POST"}.get(part, "giá trị")
-    s = "📍 <b>Vị trí</b>: {0} {1}".format(e(method), e(url)).rstrip()
+    s = f"📍 <b>Vị trí</b>: {e(method)} {e(url)}".rstrip()
     if name:
-        s += " | {0} <code>{1}</code>".format(where, e(name))
+        s += f" | {where} <code>{e(name)}</code>"
     return s
 
 def build_message(rule, data):
@@ -257,7 +260,7 @@ def build_message(rule, data):
     if module == "anomaly_if_rt":
         head = "⚡ <b>ANOMALY - CẢNH BÁO NHANH</b>" + (" 🟠 <b>HIGH</b>" if level >= 12 else "")
     L = [head]
-    L.append("📝 <b>Rule</b> {0} (level {1}) | {2}".format(e(rid), level, e(MODULE_NAME.get(module, module))))
+    L.append(f"📝 <b>Rule</b> {e(rid)} (level {level}) | {e(MODULE_NAME.get(module, module))}")
     inbound = module in BEH_MODULES and str(data.get("direction") or "") == "in"
     extra = ""
     if module in BEH_MODULES:
@@ -267,21 +270,21 @@ def build_message(rule, data):
         dports = [p.strip() for p in str(data.get("dports") or "").split(",") if p.strip().isdigit()]
         # Dò nhiều cổng thì mỗi cổng chỉ vài luồng, "cổng nhiều luồng nhất" gần như ngẫu nhiên: ghi số cổng thay cho một cổng.
         if n_ports >= 10:
-            extra = " | <b>Cổng</b>: nhiều cổng, {0} cổng khác nhau".format(n_ports)
+            extra = f" | <b>Cổng</b>: nhiều cổng, {n_ports} cổng khác nhau"
         elif inbound and 2 <= n_ports <= 3 and len(dports) == n_ports:
             extra = " | <b>Cổng</b> " + ", ".join(dports)
         elif inbound and port:
-            extra = " | <b>Cổng</b> {0}".format(port) + (" và {0} cổng khác".format(n_ports - 1) if n_ports > 1 else "")
+            extra = f" | <b>Cổng</b> {port}" + (f" và {n_ports - 1} cổng khác" if n_ports > 1 else "")
         if inbound:
             extra += " (bên ngoài khởi tạo)"
-    L.append("🌐 <b>Nguồn</b> {0}".format(e(srcip)) + (" ➔ <b>Đích</b> {0}".format(e(dstip)) if dstip else "") + extra
-             + (" (Host: {0})".format(e(host)) if host else ""))
+    L.append(f"🌐 <b>Nguồn</b> {e(srcip)}" + (f" ➔ <b>Đích</b> {e(dstip)}" if dstip else "") + extra
+             + (f" (Host: {e(host)})" if host else ""))
     if module in ("anomaly_web", "anomaly_web_body"):
         L.append(web_location(data))
     if score != "":
-        try: s = "{0:.3f}".format(float(score))
+        try: s = f"{float(score):.3f}"
         except Exception: s = e(score)
-        L.append("📊 <b>Điểm</b> {0}".format(s) + (" | <b>Mức độ</b> {0}".format(e(severity)) if severity else ""))
+        L.append(f"📊 <b>Điểm</b> {s}" + (f" | <b>Mức độ</b> {e(severity)}" if severity else ""))
     if module in BEH_MODULES:
         ep = episode_line(data)
         if ep: L.append(ep)
@@ -319,23 +322,23 @@ def build_message(rule, data):
 def main():
     log("===== custom-telegram-anomaly duoc goi =====")
     if len(sys.argv) < 4:
-        log("Thieu tham so: {0}".format(sys.argv)); sys.exit(1)
+        log(f"Thieu tham so: {sys.argv}"); sys.exit(1)
     alert_file, chat_id, bot_token = sys.argv[1], sys.argv[2], sys.argv[3]
     try:
         with open(alert_file, "r") as f:
             alert = json.load(f)
     except Exception as ex:
-        log("LOI doc/parse alert: {0}".format(ex)); sys.exit(1)
+        log(f"LOI doc/parse alert: {ex}"); sys.exit(1)
 
     text = build_message(alert.get("rule", {}) or {}, alert.get("data", {}) or {})
-    url = "https://api.telegram.org/bot{0}/sendMessage".format(bot_token)
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
     payload = {"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
-    log("POST -> Telegram (chat_id={0})".format(chat_id))
+    log(f"POST -> Telegram (chat_id={chat_id})")
     try:
         r = requests.post(url, json=payload, timeout=15)
-        log("HTTP {0}".format(r.status_code) + ("" if r.status_code == 200 else " : " + r.text[:300]))
+        log(f"HTTP {r.status_code}" + ("" if r.status_code == 200 else " : " + r.text[:300]))
     except Exception as ex:
-        log("LOI ket noi Telegram: {0}".format(ex)); sys.exit(1)
+        log(f"LOI ket noi Telegram: {ex}"); sys.exit(1)
     sys.exit(0)
 
 if __name__ == "__main__":

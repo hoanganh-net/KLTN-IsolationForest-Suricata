@@ -1,8 +1,14 @@
 """common.py: phần dùng chung cho Behavior-IF và Web-App IF (đọc eve.json, chấm điểm, mức ưu tiên, ghi cảnh báo)."""
-import sys, os, json, time, gzip, ipaddress, threading
+import gzip
+import ipaddress
+import json
+import os
+import sys
+import threading
+import time
 from datetime import datetime
-import numpy as np
 
+import numpy as np
 
 # Tệp cảnh báo cho Wazuh agent (localfile json); ANOMALY_LOG ghi đè đường dẫn mặc định.
 ALERT_LOG = os.environ.get("ANOMALY_LOG", "/var/log/suricata-anomaly/anomaly_alerts.jsonl")

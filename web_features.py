@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 web_features.py: tách đơn vị, đặc trưng từ vựng, kiểm tra miền, huấn luyện và chọn ngưỡng của Web-App IF.
 Module không giữ trạng thái: td (tri thức học từ tập huấn luyện), mod (hai mô hình), sel (ngưỡng) do notebook truyền vào.
@@ -153,8 +152,7 @@ def the_duoc_phep(m):
     if close:
         return rest.strip() == ""
     rest = rest.rstrip()
-    if rest.endswith("/"):
-        rest = rest[:-1]
+    rest = rest.removesuffix("/")
     pos = 0
     while pos < len(rest):
         a = _ATTR.match(rest, pos)

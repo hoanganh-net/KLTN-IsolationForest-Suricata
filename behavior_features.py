@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """behavior_features.py: cửa sổ cặp máy, đặc trưng hành vi, huấn luyện, chọn ngưỡng và kiểm thử của Behavior-IF.
 Module không giữ trạng thái: bảng độ hiếm, tham chiếu và ngưỡng do notebook truyền vào. Mỗi chiều có một tham chiếu với độ dài
 cửa sổ riêng (CUA_SO), cửa sổ được chấm theo thời điểm luồng tới engine (mục 5) trên các cột FEATS_RT của chiều đó."""
@@ -15,7 +14,7 @@ from isolationforest import IsolationForest
 
 # Lớp sau IF (phân loại hành vi, chính sách sự cố) nằm ở suricata/anomaly/su_co.py, dùng chung với anomaly.py.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "suricata", "anomaly"))
-import su_co  # noqa: E402
+import su_co
 
 # 1. Đọc bản ghi flow
 COLS = ["start", "end", "src", "dst", "dport", "proto", "bytes_toserver", "bytes_toclient",
@@ -369,7 +368,7 @@ def chon_nguong_rt(ref, Q, q_grid, fa_max):
         st = bao_rt(Q, ix, t)
         n = pd.Series(st, dtype=object).value_counts()
         moi, tat_ca = int(n.get("new", 0)), int((st != "").sum())
-        rows.append({"SCORE_Q": q, "Ngưỡng": round(t, 6), "Cửa sổ vượt ngưỡng": int(len(np.unique(Q["r"][ix]))),
+        rows.append({"SCORE_Q": q, "Ngưỡng": round(t, 6), "Cửa sổ vượt ngưỡng": len(np.unique(Q["r"][ix])),
                      "Sự cố/giờ": round(moi / Q["gio"], 2), "Cảnh báo nhầm/giờ": round(tat_ca / Q["gio"], 2),
                      "Tăng mức độ": int(n.get("escalated", 0)), "Hành vi mới": int(n.get("new_behavior", 0)),
                      "Xác nhận": int(n.get("confirmed", 0)), "Tái diễn": int(n.get("recurrence", 0)),

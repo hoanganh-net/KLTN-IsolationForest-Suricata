@@ -12,7 +12,10 @@ phan_loai(): gán loại hành vi, kỹ thuật ATT&CK và mức tin cậy cho m
     chua_du   không có bằng chứng của loại nào.
 xet(): chính sách sự cố theo cặp máy, trả trạng thái báo (hoặc None khi chỉ cộng dồn) và có phát tín hiệu chặn hay không.
 """
-import functools, ipaddress, math, os
+import functools
+import ipaddress
+import math
+import os
 
 # Vùng mạng của lab: máy nạn nhân (được bảo vệ) và vùng quản trị; còn lại là vùng ngoài. Dùng chung cho runtime và notebook.
 VICTIM_NETS = [ipaddress.ip_network("192.168.10.0/24")]

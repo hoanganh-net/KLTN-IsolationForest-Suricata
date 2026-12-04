@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """isolationforest.py: Isolation Forest tự cài bằng NumPy (Liu, Ting, Zhou 2008), dùng trong notebook để kiểm
 chứng cách hiểu thuật toán; anomaly.py dùng bản scikit-learn cho tốc độ, hai bản được đối chiếu bằng tương quan Spearman.
 Kèm z-score bền vững (zscore, explain, explain_str) để diễn giải cảnh báo.

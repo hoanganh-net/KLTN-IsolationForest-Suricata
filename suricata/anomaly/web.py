@@ -1,10 +1,31 @@
 """web.py: Web-App IF trên bản ghi http (giá trị tham số query và thân POST, chính sách thẻ HTML)."""
-import os, json, math, time, re, ipaddress, collections, types, base64, html
+import base64
+import collections
+import html
+import ipaddress
+import json
+import math
+import os
+import re
+import time
+import types
 from datetime import datetime
-from urllib.parse import unquote_plus, urlsplit, parse_qsl
+from urllib.parse import parse_qsl, unquote_plus, urlsplit
+
 import numpy as np
-from common import (_emit, _load_web, _ngoai_mien, _open, _score, _severity, _thr_q, _tail_lines, _tail_start, explain)
 import su_co
+from common import (
+    _emit,
+    _load_web,
+    _ngoai_mien,
+    _open,
+    _score,
+    _severity,
+    _tail_lines,
+    _tail_start,
+    _thr_q,
+    explain,
+)
 
 # Sự cố web theo (nguồn, máy chủ web): mở mới sau WEB_QUIET_S giây yên; tín hiệu chặn khi nguồn ở vùng ngoài có từ WEB_AR_N
 # giá trị bị gắn cờ trong WEB_AR_TF giây, nhắc lại sau WEB_AR_REARM_S
@@ -81,7 +102,7 @@ def the_duoc_phep(m, policy, protocols):
     if name not in policy: return False
     if close: return rest.strip() == ""
     rest = rest.rstrip()
-    if rest.endswith("/"): rest = rest[:-1]
+    rest = rest.removesuffix("/")
     pos = 0
     while pos < len(rest):
         a = _ATTR.match(rest, pos)
@@ -212,9 +233,9 @@ def _build_web(model_path="web_app_if_model.joblib"):
             out.append((nm.group(1), val[:-2] if val.endswith("\r\n") else val.rstrip("\n")))
         return out
 
-    _XML_BODY  = re.compile(r"(?:<\?xml\b|<\s*(?:methodCall|methodResponse)\b|<\s*[\w.-]+:Envelope\b)", re.I)
-    _XML_CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.S)
-    _XML_SKIP  = re.compile(r"<!--.*?-->|<\?.*?\?>|<!DOCTYPE[^>]*>", re.S | re.I)
+    _XML_BODY  = re.compile(r"(?:<\?xml\b|<\s*(?:methodCall|methodResponse)\b|<\s*[\w.-]+:Envelope\b)", re.IGNORECASE)
+    _XML_CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
+    _XML_SKIP  = re.compile(r"<!--.*?-->|<\?.*?\?>|<!DOCTYPE[^>]*>", re.DOTALL | re.IGNORECASE)
     _XML_LEAF  = re.compile(r"<([A-Za-z_][\w.:-]*)[^<>]*>([^<]+)")
 
     def _xml_text_leaves(s, max_leaves=200):

@@ -10,11 +10,14 @@ Dùng:
     python3 anomaly.py --live   eve.json [--interval N]
 
 Phần trích đặc trưng giữ khớp với behavior_features.py và web_features.py để số liệu không lệch."""
-import sys, os, time, threading
+import os
+import sys
+import threading
+import time
+
 import common
 from behavior import _build_behavior
 from web import _build_web
-
 
 
 def main(argv):

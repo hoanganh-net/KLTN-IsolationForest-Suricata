@@ -1,11 +1,30 @@
 """behavior.py: Behavior-IF trên bản ghi flow, mỗi chiều một tham chiếu, cửa sổ chấm lại cả khi còn mở (module anomaly_if_rt)."""
-import os, json, math, time, re, ipaddress, collections, types
+import collections
+import ipaddress
+import json
+import math
+import os
+import re
+import time
+import types
 from datetime import datetime
-import numpy as np
-from common import (WHITELIST_PATH, _chon_cot, _emit, _load_whitelist, _open, _score,
-                    _severity, _tail_lines, _tail_start, _tail_warm, _thr_q, explain)
-import su_co
 
+import numpy as np
+import su_co
+from common import (
+    WHITELIST_PATH,
+    _chon_cot,
+    _emit,
+    _load_whitelist,
+    _open,
+    _score,
+    _severity,
+    _tail_lines,
+    _tail_start,
+    _tail_warm,
+    _thr_q,
+    explain,
+)
 
 
 # ---- Behavior-IF: bản ghi flow ----
