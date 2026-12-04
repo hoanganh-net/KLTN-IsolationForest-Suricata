@@ -1,0 +1,5 @@
+# Tệp chạy hoặc nạp trên máy chủ Linux: luôn giữ LF khi checkout, kể cả trên Windows có core.autocrlf=true
+wazuh/custom-telegram-anomaly text eol=lf
+wazuh/suricata-drop text eol=lf
+wazuh/anomaly-ids.service text eol=lf
+*.py text eol=lf
