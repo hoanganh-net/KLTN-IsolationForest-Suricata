@@ -1,10 +1,10 @@
 <!--
 DAT TREN: Wazuh manager. Tha file nay vao /var/ossec/etc/rules/.
 Dai ID 100300-100310 rieng de KHONG trung nhanh signature.
-Ban 30/11/2026 (nghien_cuu): anomaly.py da gom canh bao theo su co (Behavior-IF theo cap may, Web-App IF theo nguon va may
-chu web), da gan loai hanh vi, ky thuat ATT&CK, muc tin cay va tu quyet dinh tin hieu chan (truong ar_action=block, ar_target).
+anomaly.py da gom canh bao theo su co (Behavior-IF theo cap may, Web-App IF theo nguon va may chu web), da gan loai hanh vi,
+ky thuat ATT&CK, muc tin cay va tu quyet dinh tin hieu chan (truong ar_action=block, ar_target).
 Wazuh chi dinh tuyen: moi canh bao bat thuong len Telegram (nhom anomaly_notify), canh bao mang tin hieu chan goi Active
-Response. Khong con rule tan suat 100311/100312 va khong con ignore 100305/100306:
+Response. Khong dung rule tan suat va ignore cua Wazuh vi:
 - ignore cua Wazuh tinh cho ca rule, khong theo nguon, nen nuot the cua nguon khac;
 - rule tan suat dem lai canh bao da gom, va vi muc cao hon nen duoc xet truoc, bien canh bao mang nhan chan thanh canh
   bao tai dien khong goi chan.

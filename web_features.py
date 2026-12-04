@@ -384,7 +384,7 @@ def don_vi_noi_bat(rows, method, mod, td, sel):
 
 # 7. Chọn ngưỡng trên tập kiểm định
 def chon_nguong_doan_ma(model_q, s_b, thr_b, s_t, q_grid, fpr_max, sel_q):
-    """Ngưỡng riêng của đoạn mã trong văn bản tự do (Web-Query IF chấm, bản 30/11): nấc SCORE_Q lớn nhất sao cho giá trị tự
+    """Ngưỡng riêng của đoạn mã trong văn bản tự do (Web-Query IF chấm): nấc SCORE_Q lớn nhất sao cho giá trị tự
     do của tập kiểm định bị gắn cờ bởi Web-Body (ngưỡng thr_b) hoặc bởi đoạn mã không quá fpr_max, cùng quy tắc với hai mô
     hình, nhưng không nhạy hơn nấc của Web-Query IF (sel_q): đoạn mã được chấm như một giá trị tham số, và khi phần kiểm định
     có ít hoặc không có đoạn mã thì quy tắc trên không đủ căn cứ để chọn nấc nhạy hơn.

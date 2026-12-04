@@ -1,16 +1,13 @@
-"""web.py — Web-App IF trên bản ghi http (query + body, chính sách thẻ HTML). Tách từ anomaly.py, logic nguyên vẹn."""
-import sys, os, json, math, time, re, gzip, ipaddress, collections, types, threading, base64, html
+"""web.py: Web-App IF trên bản ghi http (giá trị tham số query và thân POST, chính sách thẻ HTML)."""
+import os, json, math, time, re, ipaddress, collections, types, base64, html
 from datetime import datetime
 from urllib.parse import unquote_plus, urlsplit, parse_qsl
 import numpy as np
 from common import (_emit, _load_web, _ngoai_mien, _open, _score, _severity, _thr_q, _tail_lines, _tail_start, explain)
 import su_co
 
-# Móc ghi mọi giá trị bị gắn cờ, kể cả giá trị chỉ cộng dồn vào sự cố web (kênh dữ liệu theo dõi, không lên Wazuh). Đặt
-# ANOMALY_TELEMETRY_WEB=<tệp> để ghi ra tệp JSONL; bộ đánh giá đặt thẳng hàm vào đây.
-_HOOK_WEB = None
 # Sự cố web theo (nguồn, máy chủ web): mở mới sau WEB_QUIET_S giây yên; tín hiệu chặn khi nguồn ở vùng ngoài có từ WEB_AR_N
-# giá trị bị gắn cờ trong WEB_AR_TF giây (như rule tần suất 100312 cũ, nhưng theo từng nguồn), nhắc lại sau WEB_AR_REARM_S
+# giá trị bị gắn cờ trong WEB_AR_TF giây, nhắc lại sau WEB_AR_REARM_S
 # giây khi nguồn còn tấn công (đặt bằng thời hạn chặn của Active Response). Mỗi request phát tối đa một cảnh báo (_xu_ly).
 WEB_QUIET_S = float(os.environ.get("WEB_QUIET_S") or 900)
 WEB_RECUR_S = float(os.environ.get("WEB_RECUR_S") or 300)
@@ -118,8 +115,6 @@ def _build_web(model_path="web_app_if_model.joblib"):
     # Tên trường văn bản tự do của ứng dụng được bảo vệ (WordPress, DVWA), luôn chấm bằng Web-Body.
     FREE_FIELDS = {"your-message", "content", "comment", "your-subject", "title", "message", "body", "mtxMessage"}
     _FREE_ENV = os.environ.get("WEB_FREE_FIELDS", "")   # cho phép bổ sung lúc chạy: WEB_FREE_FIELDS=f1,f2
-    _tp = os.environ.get("ANOMALY_TELEMETRY_WEB")
-    _tele_web = open(_tp, "a", encoding="utf-8") if _tp else None
     for _f in _FREE_ENV.replace(";", ",").split(","):
         _f = _f.strip()
         if _f: FREE_FIELDS.add(_f)
@@ -263,10 +258,6 @@ def _build_web(model_path="web_app_if_model.joblib"):
                 units.append(("body", decode_once(bs)))
         return units
 
-    def units_text(s):
-        """Văn bản tự do -> [nguyên giá trị] + [token thẻ/sự kiện]. Chỉ dùng với joblib cũ (không có tag_units)."""
-        return [s] + _TAG.findall(s)
-
     def _field_name(label):
         return label.split(":", 1)[-1].split(".")[-1].split("[")[0]
 
@@ -314,7 +305,7 @@ def _build_web(model_path="web_app_if_model.joblib"):
     _TOK_MA = re.compile(r"[\\|;&$<>{}`]|%[0-9a-fA-F]{2}|^(?:~|\.{1,2})?/|^[A-Za-z]:[\\/]")   # như web_features.py
 
     def doan_ma(v, known_paths=()):
-        """Đoạn trông như đường dẫn hoặc lệnh trong văn bản tự do, như web_features.doan_ma (bản 30/11)."""
+        """Đoạn trông như đường dẫn hoặc lệnh trong văn bản tự do, như web_features.doan_ma."""
         out = []
         for tok in v.split():
             if len(tok) < 3 or not any(ch.isalnum() for ch in tok):
@@ -339,19 +330,14 @@ def _build_web(model_path="web_app_if_model.joblib"):
         for lab, val in _raw_units(rec.get("url"), rec.get("body")):
             is_body = lab.startswith("body")
             field = _field_name(lab)
-            theo_ten = mb is not None and mb.get("free_by") == "field"
-            free = field in FREE_FIELDS or (not theo_ten and len(val) >= 40 and val.count(" ") >= 4)
-            if is_body and free and mb is not None:
+            if is_body and field in FREE_FIELDS and mb is not None:
                 module = "anomaly_web_body"
-                if mb.get("tag_units") == "query":
-                    v = val
-                    if mb.get("allowed_tags"):  # bỏ thẻ định dạng được phép trước khi chấm
-                        v = bo_the_duoc_phep(val, mb["allowed_tags"], mb.get("allowed_protocols", ()))
-                    parts = [(mb, [v], False), (mq, _TAG.findall(v), False)]
-                    if mq.get("_tok") is not None:             # đoạn mã (đường dẫn, lệnh) do Web-Query IF chấm, ngưỡng riêng
-                        parts.append((mq["_tok"], doan_ma(v, mq.get("known_paths", ())), True))
-                else:                                          # joblib cũ: mọi đơn vị do Web-Body chấm
-                    parts = [(mb, units_text(val), False)]
+                v = val
+                if mb.get("allowed_tags"):  # bỏ thẻ định dạng được phép trước khi chấm
+                    v = bo_the_duoc_phep(val, mb["allowed_tags"], mb.get("allowed_protocols", ()))
+                parts = [(mb, [v], False), (mq, _TAG.findall(v), False)]
+                if mq.get("_tok") is not None:                 # đoạn mã (đường dẫn, lệnh) do Web-Query IF chấm, ngưỡng riêng
+                    parts.append((mq["_tok"], doan_ma(v, mq.get("known_paths", ())), True))
             else:
                 if is_body and mb is not None and val in mb.get("known_values", {}).get(field, ()):
                     continue                                   # giá trị đã biết của trường ngắn ít giá trị
@@ -363,7 +349,7 @@ def _build_web(model_path="web_app_if_model.joblib"):
 
     def _route_and_score_lo(recs, mq, mb):
         """Chấm một lô request: gom vector của mọi giá trị theo mô hình, gọi _score một lần cho mỗi mô hình (điểm IF của một
-        dòng không phụ thuộc dòng khác nên kết quả trùng với chấm từng giá trị), rồi quyết định như cũ: giá trị bị gắn cờ khi
+        dòng không phụ thuộc dòng khác nên kết quả trùng với chấm từng giá trị), rồi quyết định: giá trị bị gắn cờ khi
         có đơn vị vượt ngưỡng của mô hình chấm nó; cảnh báo lấy đơn vị vượt xa nhất. Trả danh sách cảnh báo theo request."""
         D = [_don_vi_rec(r, mq, mb) for r in recs]
         gom = {}
@@ -398,16 +384,12 @@ def _build_web(model_path="web_app_if_model.joblib"):
             ra.append(alerts)
         return ra
 
-    def _route_and_score(rec, mq, mb):
-        return _route_and_score_lo([rec], mq, mb)[0]
-
     def _xu_ly(recs, mq, mb, ep, da_xet=None):
-        """Chấm một lô request (mỗi phần tử: (rec, thời điểm request, trường thời gian)), ghi mọi giá trị bị gắn cờ vào kênh
-        theo dõi, rồi gom theo sự cố của (nguồn, máy chủ web) và chỉ phát cảnh báo khi sự cố có thông tin mới (su_co.xet_web).
+        """Chấm một lô request (mỗi phần tử: (rec, thời điểm request, trường thời gian)), rồi gom theo sự cố của (nguồn, máy
+        chủ web) và chỉ phát cảnh báo khi sự cố có thông tin mới (su_co.xet_web).
         Mỗi request là một lần xét của sự cố, đại diện bằng giá trị vượt ngưỡng xa nhất (cùng cách chọn đơn vị trong một
         trường); mọi giá trị bị gắn cờ vẫn được đếm cho tín hiệu chặn, các giá trị còn lại ghi kèm cảnh báo. Một request vì vậy
-        phát tối đa một cảnh báo (30/11: trước đó mỗi giá trị được xét riêng, hai trường của cùng request gán hai loại khác
-        nhau thành hai thẻ). da_xet: giao dịch HTTP đã xét; POST có cả chuỗi truy vấn và thân nằm ở hai event của Suricata
+        phát tối đa một cảnh báo. da_xet: giao dịch HTTP đã xét; POST có cả chuỗi truy vấn và thân nằm ở hai event của Suricata
         (http, alert), phần tới sau chỉ được đếm cho tín hiệu chặn. Tín hiệu chặn luôn được phát."""
         n = 0
         for (rec, t, wt), alerts in zip(recs, _route_and_score_lo([r for r, _, _ in recs], mq, mb)):
@@ -417,10 +399,6 @@ def _build_web(model_path="web_app_if_model.joblib"):
             for module, lab, sc, reasons, thr, oor, don_vi in alerts:
                 n += 1
                 pl = su_co.phan_loai_web(reasons, oor, don_vi)
-                if _HOOK_WEB is not None: _HOOK_WEB(rec, module, lab, sc, pl, t)
-                if _tele_web is not None:
-                    _tele_web.write(json.dumps({"src": rec["src_ip"], "host": rec["host"], "url": rec["url"], "location": lab,
-                                                "score": round(sc, 4), "loai": pl["loai"], "t": t}) + "\n"); _tele_web.flush()
                 ds.append((module, lab, sc, reasons, thr, oor, pl))
             k = max(range(len(ds)), key=lambda i: ds[i][2] - ds[i][4])   # vượt ngưỡng xa nhất; bằng nhau lấy giá trị đầu
             module, lab, sc, reasons, thr, oor, pl = ds[k]
@@ -501,7 +479,7 @@ def _build_web(model_path="web_app_if_model.joblib"):
                     body = _decode_body(h)
                     if not body: continue                          # alert chưa mang thân: alert sau của cùng giao dịch vẫn được xét
                     duong_dan = urlsplit(h.get("url")).path if h.get("url") else None  # giữ endpoint để hiển thị, bỏ query
-                    # (tránh chấm trùng). Tên riêng, không dùng "ep": ep là bảng sự cố web của vòng live (sửa 30/11).
+                    # (tránh chấm trùng). Tên riêng, không dùng "ep": ep là bảng sự cố web của vòng live.
                     rec = {"src_ip": o.get("src_ip"), "dest_ip": o.get("dest_ip"), "dest_port": o.get("dest_port"),
                            "host": h.get("hostname"), "method": h.get("http_method"), "url": duong_dan, "body": body}
                 rec["tx"] = tx[:2] if co_khoa else None             # khóa giao dịch, chung cho event http và alert

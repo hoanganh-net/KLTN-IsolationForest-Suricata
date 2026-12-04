@@ -106,44 +106,6 @@ def lan_cham(taus, off):
     return np.flatnonzero(((taus + off) % RT_STEP_S == 0) | (taus == taus[-1]))
 
 
-def _cv(x):
-    """Hệ số biến thiên: độ lệch chuẩn / trung bình."""
-    m = x.mean() if len(x) else 0.0
-    return float(x.std() / m) if m > 0 else 0.0
-
-
-def _peak_per_min(st):
-    """Số kết nối nhiều nhất trong một khung 60 giây."""
-    if len(st) == 0:
-        return 0
-    hi = np.searchsorted(st, st + 60.0, side="right")
-    return int((hi - np.arange(len(st))).max())
-
-
-def feature_vector(st, bts, btc, dur, dports, inc, rar):
-    """11 đặc trưng của một cặp máy trong một cửa sổ; mỗi tham số là một mảng theo luồng."""
-    order = np.argsort(st, kind="stable")
-    st, bts, btc, dur = st[order], bts[order], btc[order], dur[order]
-    n = len(st)
-    byte_out, byte_in = float(bts.sum()), float(btc.sum())
-    byte_all, dur_all = byte_out + byte_in, float(dur.sum())
-    gaps = np.diff(st)
-    v = {
-        "log_n_conn": math.log1p(n),
-        "sqrt_mb_out": math.sqrt(byte_out / 1e6),
-        "sqrt_mb_in": math.sqrt(byte_in / 1e6),
-        "frac_out": byte_out / byte_all if byte_all > 0 else 0.0,
-        "log_throughput": math.log1p(byte_all / dur_all) if dur_all > 0 else 0.0,
-        "log_peak_cpm": math.log1p(_peak_per_min(st)),
-        "periodicity": math.log1p(len(gaps)) * max(0.0, 1.0 - _cv(gaps)) if len(gaps) >= 3 else 0.0,
-        "uniformity": math.log1p(n - 1) * max(0.0, 1.0 - _cv(bts + btc)) if n >= 3 else 0.0,
-        "log_n_ports": math.log1p(len(set(dports.tolist()))),
-        "frac_incomplete": float(inc.mean()),
-        "svc_rarity": float(rar.mean()),
-    }
-    return [v[f] for f in FEATS]
-
-
 # 4. Huấn luyện tham chiếu và chấm điểm
 def fit_ref(X, n_trees, max_samples, seed, idx):
     """Học một tham chiếu trên X (đủ 11 cột); rừng chỉ nhận các cột idx đã chuẩn hóa."""
@@ -250,8 +212,8 @@ def _cua_so_luoi(M, span, off, bucket, sel):
 
 def windows_nhanh(d, rar_counts, rar_total, win_min, hop_min, arrival=None, delay_s=0):
     """Gom luồng theo (bên khởi tạo, bên nhận, cửa sổ win_min phút) trên các lưới lệch nhau hop_min phút; đặc trưng tính
-    bằng phép toán mảng theo nhóm, trùng feature_vector tới sai số làm tròn. arrival, delay_s: chỉ giữ luồng tới không
-    muộn hơn cuối cửa sổ cộng delay_s."""
+    bằng phép toán mảng theo nhóm, trùng feature_vector của behavior.py (chương trình trực tuyến) tới sai số làm tròn.
+    arrival, delay_s: chỉ giữ luồng tới không muộn hơn cuối cửa sổ cộng delay_s."""
     M = _mang_luong(d, rar_counts, rar_total)
     span = int(round(win_min * 60))
     arr = None if arrival is None else np.asarray(arrival, float)

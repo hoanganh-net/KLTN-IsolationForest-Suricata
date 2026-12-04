@@ -34,7 +34,7 @@ def zone(ip):
 # (hoặc đường dẫn trong ANOMALY_CONG_KHAI), mỗi dòng "giao thức cổng". Kết nối từ vùng ngoài tới dịch vụ công khai được tra độ
 # hiếm theo khóa chiều vào phổ biến nhất của lưu lượng nền: khi vận hành thật, lưu lượng hợp lệ tới dịch vụ đã công khai có sẵn
 # trong lưu lượng nền. Lưu lượng nền của lab chỉ có kết nối từ ngoài tới cổng 80, nên các dịch vụ dựng thêm cho thực nghiệm
-# khai thác lỗ hổng (30/11) nếu không khai báo sẽ hiếm tối đa với mọi kết nối, kể cả request bình thường. Dùng chung cho
+# khai thác lỗ hổng nếu không khai báo sẽ hiếm tối đa với mọi kết nối, kể cả request bình thường. Dùng chung cho
 # runtime và notebook; không có tệp thì không đổi gì.
 def doc_cong_khai(path):
     ds = set()
@@ -66,7 +66,7 @@ FEATS = ["log_n_conn", "sqrt_mb_out", "sqrt_mb_in", "frac_out", "log_throughput"
          "log_peak_cpm", "periodicity", "uniformity", "log_n_ports", "frac_incomplete", "svc_rarity"]
 AUTH_PORTS = {21, 22, 23, 110, 143, 389, 445, 636, 993, 995, 1433, 1521, 3306, 3389, 5432, 5900, 5985, 5986}
 WEB_PORTS = {80, 443, 8080, 8443}
-Z_MANH = 2.0            # lệch mạnh so với tham chiếu: z > 2 (cùng mốc mà nhãn cũ dùng)
+Z_MANH = 2.0            # lệch mạnh so với tham chiếu: z > 2
 SCAN_PORTS = 6          # dò quét: chạm từ 6 cổng đích
 SCAN_PORTS_RONG = 20    # từ 20 cổng đích tự nó là bằng chứng đi kèm
 BRUTE_MIN_CONN = 3      # dò đăng nhập: từ 3 kết nối tới cùng một dịch vụ xác thực trong cửa sổ
@@ -243,8 +243,8 @@ def xet_web(ep, key, t, sev, pl, quiet, tai_dien_s, ar_n, ar_tf, nhac_chan_s, ng
     None, sự cố, có tín hiệu chặn).
     Mỗi lần gọi là một request: sev, pl của giá trị đại diện, so_gia_tri là số giá trị bị gắn cờ của request, đều được đếm cho
     tín hiệu chặn. chi_dem: phần còn lại của một request đã xét (POST có chuỗi truy vấn và thân ở hai event của Suricata), chỉ
-    đếm giá trị cho tín hiệu chặn, không đổi loại, mức hay số request của sự cố. Mặc định (1, False) cho đúng hành vi trước
-    30/11, khi mỗi giá trị bị gắn cờ được xét riêng."""
+    đếm giá trị cho tín hiệu chặn, không đổi loại, mức hay số request của sự cố. Mặc định (1, False): request có một giá
+    trị bị gắn cờ."""
     loai, muc = pl["loai"], MUC[pl["tin_cay"]]
     e = ep.get(key)
     if chi_dem and e is not None and t - e["last"] <= quiet:

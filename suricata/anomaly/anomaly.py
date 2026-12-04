@@ -10,10 +10,7 @@ Dùng:
     python3 anomaly.py --live   eve.json [--interval N]
 
 Phần trích đặc trưng giữ khớp với behavior_features.py và web_features.py để số liệu không lệch."""
-import sys, os, json, math, time, re, gzip, ipaddress, collections, types, threading, base64, html
-from datetime import datetime
-from urllib.parse import unquote_plus, urlsplit, parse_qsl
-import numpy as np
+import sys, os, time, threading
 import common
 from behavior import _build_behavior
 from web import _build_web
@@ -35,9 +32,9 @@ def main(argv):
     iv = int(opt("--interval")) if opt("--interval") else None
     q_all = float(opt("--score-q")) if opt("--score-q") else None     # tinh chỉnh độ nhạy của Web-App IF khi demo (phân vị)
     q_web = float(opt("--web-q")) if opt("--web-q") else q_all         # riêng Web-App (cả query lẫn body)
-    q_net = opt("--net-q") or opt("--rt-q")                            # Behavior-IF chiều ra (bỏ trống: ngưỡng đã chốt)
+    q_net = opt("--net-q")                                             # Behavior-IF chiều ra (bỏ trống: ngưỡng đã chốt)
     q_net = float(q_net) if q_net else None
-    q_in = opt("--in-q") or opt("--rt-in-q")                           # Behavior-IF chiều vào
+    q_in = opt("--in-q")                                               # Behavior-IF chiều vào
     q_in = float(q_in) if q_in else None
     net_model = opt("--model-net", "net_if_model.joblib")
     web_model = opt("--model-web", "web_app_if_model.joblib")

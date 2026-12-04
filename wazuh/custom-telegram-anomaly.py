@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 # custom-telegram-anomaly.py: gửi cảnh báo của nhánh bất thường từ Wazuh sang Telegram (parse_mode=HTML).
 # Wazuh truyền argv[1] = tệp alert, argv[2] = chat_id (<api_key>), argv[3] = bot token (<hook_url>).
-# Thẻ: nguồn/đích, diễn giải z-score, loại hành vi nghi ngờ suy từ tổ hợp đặc trưng lệch, kỹ thuật ATT&CK và
+# Thẻ: nguồn/đích, diễn giải z-score, loại hành vi và mức tin cậy do anomaly.py gán, kỹ thuật ATT&CK và
 # Mitigations lấy từ attack_v20_playbook.json (không truy cập Internet). Giá trị tham số không đưa lên thẻ.
 
-import sys, os, json, re, html, ipaddress
+import sys, os, json, re, html
 from datetime import datetime
 from urllib.parse import urlsplit
 
@@ -41,7 +41,7 @@ MODULE_NAME = {
     "anomaly_web":      "Giá trị tham số (Web-Query)",
     "anomaly_web_body": "Văn bản tự do POST (Web-Body)",
 }
-# Cảnh báo hành vi (Behavior-IF) dùng phần diễn giải và gợi ý kỹ thuật ATT&CK theo đặc trưng hành vi.
+# Mô-đun của cảnh báo hành vi (Behavior-IF): thẻ có thêm dòng cổng, cửa sổ và sự cố.
 BEH_MODULES = ("anomaly_if_rt",)
 
 # Trạng thái sự cố do anomaly.py --live ghi cho cảnh báo hành vi (gom các cửa sổ bất thường của cùng một cặp nguồn, đích).
@@ -67,7 +67,7 @@ def _ts(s):
     return str(s)[:16].replace("T", " ")
 
 def episode_line(data):
-    """Dòng thời điểm cửa sổ và sự cố cho cảnh báo hành vi; rỗng nếu cảnh báo không có các trường này (bản anomaly.py cũ)."""
+    """Dòng thời điểm cửa sổ và sự cố cho cảnh báo hành vi; rỗng nếu cảnh báo không có các trường này."""
     ws, st = data.get("window_start"), str(data.get("episode_state") or "")
     parts = []
     if ws:
@@ -88,8 +88,8 @@ def episode_line(data):
     return " | ".join(parts)
 
 def web_time_line(data):
-    """Dòng thời điểm và thời gian phát hiện cho cảnh báo web, cho tương đương cảnh báo hành vi; rỗng nếu anomaly.py
-    cũ chưa ghi các trường này."""
+    """Dòng thời điểm và thời gian phát hiện cho cảnh báo web, cho tương đương cảnh báo hành vi; rỗng nếu cảnh báo
+    không có các trường này."""
     parts = []
     rt = data.get("req_time")
     if rt:
@@ -145,50 +145,6 @@ ZSCORE_VI_IN = {
     "svc_rarity":      "Nguồn bên ngoài truy cập dịch vụ không có trong lưu lượng nền chiều vào.",
 }
 
-# --- Suy luận loại hành vi từ TỔ HỢP đặc trưng lệch (dấu vết theo Bảng 2.1 và Bảng 2.3 của báo cáo) ---
-SIG = 3.0                                   # chỉ xét độ lệch dương đủ lớn (z >= 3) trong chuỗi why
-MGMT_NETS = [ipaddress.ip_network("192.168.20.0/24")]   # dự phòng khi cảnh báo không có trường zone_other
-
-# Behavior-IF: mỗi đặc trưng đặc thù "bầu" cho một giả thuyết; giả thuyết có độ lệch lớn nhất được chọn.
-# svc_rarity, log_n_conn, log_throughput chỉ là NGỮ CẢNH, không tự quyết định loại hành vi.
-BEH_VOTE = {"periodicity": "c2", "uniformity": "c2", "sqrt_mb_out": "exfil", "frac_out": "exfil",
-            "sqrt_mb_in": "ingress", "log_n_ports": "scan", "frac_incomplete": "scan", "log_peak_cpm": "brute"}
-BEH = {   # khóa: (nhãn nghi ngờ, mã kỹ thuật ATT&CK hoặc None)
-    "c2":       ("Kênh điều khiển theo nhịp (beacon)", "T1071"),
-    "exfil":    ("Rút dữ liệu ra ngoài", "T1048"),
-    "ingress":  ("Tải công cụ hoặc mã độc về máy", "T1105"),
-    "scan":     ("Dò quét dịch vụ", "T1046"),
-    "brute":    ("Dò đăng nhập", "T1110"),
-    "auth":     ("Dò đăng nhập vào vùng quản trị", "T1110"),
-    "dos":      ("Làm ngập dịch vụ từ máy bị chiếm quyền", "T1498"),
-    "internal": ("Truyền dữ liệu bất thường giữa vùng nạn nhân và vùng quản trị", None),
-    "unknown":  ("Kết nối bất thường, chưa đủ dấu hiệu để xác định loại hành vi", None),
-}
-
-# Chiều vào: cùng cách bầu. Tần suất cao tới dịch vụ xác thực là dò đăng nhập; tới dịch vụ khác thì bản ghi luồng
-# chưa phân biệt được dò đăng nhập, dò nội dung web hay làm ngập, nên thẻ nêu các kỹ thuật ứng viên.
-AUTH_PORTS = {21, 22, 23, 110, 143, 389, 445, 636, 993, 995, 1433, 1521, 3306, 3389, 5432, 5900, 5985, 5986}
-IN_VOTE = {"log_n_ports": "scan", "frac_incomplete": "scan", "log_peak_cpm": "rate", "log_n_conn": "rate"}
-IN = {   # khóa: (nhãn nghi ngờ, mã kỹ thuật / danh sách kỹ thuật ứng viên / None)
-    "scan":    ("Dò quét từ bên ngoài", "T1595"),
-    "brute":   ("Dò đăng nhập từ bên ngoài", "T1110"),
-    "dos":     ("Làm ngập kết nối, phần lớn kết nối không hoàn tất bắt tay", "T1499"),
-    "rate":    ("Truy cập dồn dập tới dịch vụ (dò đăng nhập, dò nội dung web hoặc làm ngập)", ["T1110", "T1499"]),
-    "newsvc":  ("Truy cập từ bên ngoài tới dịch vụ không có trong lưu lượng nền", None),
-    "unknown": ("Hành vi chiều vào bất thường, chưa đủ dấu hiệu để xác định loại hành vi", None),
-}
-
-# Web-App IF: mọi cảnh báo ứng với khai thác ứng dụng web (T1190); đặc trưng trội quyết định nhãn chi tiết.
-WEB_VOTE = {"n_angle": "xss", "n_squote": "sqli", "n_punct_inj": "cmdi", "n_kw": "inj", "n_paren": "inj"}
-WEB = {   # khóa: nhãn nghi ngờ
-    "sqli": "Tiêm mã SQL (SQLi)",
-    "xss":  "Tiêm mã kịch bản (XSS)",
-    "cmdi": "Tiêm lệnh hệ thống",
-    "inj":  "Tiêm mã (SQL, XSS, lệnh hoặc lùi thư mục)",   # n_kw, n_paren gặp ở cả SQL, JavaScript và lệnh hệ thống
-    "web":  "Giá trị tham số bất thường",
-}
-WEB_TECH = "T1190"
-
 # Thẻ hiện tối đa MAX_MIT mitigation mỗi kỹ thuật (đủ danh sách ở liên kết), ưu tiên mục chặn trực tiếp kỹ thuật.
 MAX_MIT = 3
 MIT_PICK = {
@@ -208,85 +164,6 @@ def _num(v):
         return float(v)
     except (TypeError, ValueError):
         return None
-
-def zone_of(data):
-    """Vùng của đầu bên kia với Behavior-IF: ưu tiên trường zone_other do anomaly.py ghi; dự phòng theo dstip."""
-    z = str(data.get("zone_other") or "").lower()
-    if z in ("ext", "mgmt"):
-        return z
-    try:
-        a = ipaddress.ip_address(data.get("dstip") or data.get("dest_ip") or "")
-        return "mgmt" if any(a in n for n in MGMT_NETS) else "ext"
-    except ValueError:
-        return "ext"
-
-def suspect_in(S, raw, notes, data):
-    """Nhánh diễn giải khi bên khởi tạo ở ngoài vùng nạn nhân (direction = in)."""
-    beh = str(data.get("behavior") or "").lower()                   # nhãn tin cậy do anomaly.py gán -> ưu tiên hơn heuristic
-    B2K = {"brute": "brute", "flood": "dos", "scan": "scan"}        # brute->T1110, flood(dos)->T1499, scan->T1595
-    if beh in B2K:
-        key = B2K[beh]
-        port = int(_num(data.get("dport_top")) or 0)
-        if port:
-            notes.append("cổng đích chính {0}".format(port))
-        label, tech = IN[key]
-        return key, label, tech, [(f, raw[f]) for f in list(S)[:2]], "svc_rarity" in S, notes
-    if "log_peak_cpm" in S and "frac_incomplete" in S:              # nhiều kết nối/phút, phần lớn dang dở
-        key, basis = "dos", ["log_peak_cpm", "frac_incomplete"]
-    else:
-        key, basis, best = "unknown", [], -1.0
-        for f, v in S.items():
-            h = IN_VOTE.get(f)
-            if h and v > best:
-                key, basis, best = h, [f], v
-    port = int(_num(data.get("dport_top")) or 0)
-    if key == "rate" and port in AUTH_PORTS:                        # dồn dập tới dịch vụ xác thực
-        key = "brute"
-    if key in ("rate", "brute") and port:
-        notes.append("cổng đích chính {0}".format(port))
-    if key == "unknown" and "svc_rarity" in S:                      # chỉ lệch ở độ hiếm dịch vụ
-        key, basis = "newsvc", ["svc_rarity"]
-    label, tech = IN[key]
-    return key, label, tech, [(f, raw[f]) for f in basis], "svc_rarity" in S and key != "newsvc", notes
-
-def suspect(module, reasons, data):
-    """Trả (khóa, nhãn, mã kỹ thuật hoặc None, đặc trưng làm căn cứ, có ngữ cảnh dịch vụ hiếm, ghi chú)."""
-    S, raw, notes = {}, {}, []
-    for f, z in reasons:
-        v = _num(z)
-        if v is not None and v >= SIG and f not in S:
-            S[f], raw[f] = v, z
-    if module in BEH_MODULES and str(data.get("direction") or "") == "in":
-        return suspect_in(S, raw, notes, data)
-    if module in BEH_MODULES:
-        if "log_peak_cpm" in S and "frac_incomplete" in S:          # nhiều kết nối/phút, phần lớn dang dở
-            key, basis = "dos", ["log_peak_cpm", "frac_incomplete"]
-        else:
-            key, basis, best = "unknown", [], -1.0
-            for f, v in S.items():
-                h = BEH_VOTE.get(f)
-                if h and v > best:
-                    key, basis, best = h, [f], v
-        fo = _num(data.get("frac_out"))
-        if key == "exfil" and fo is not None and fo < 0.5:          # byte nhận về nhiều hơn byte gửi đi
-            key = "ingress"
-            notes.append("tỉ lệ byte đi ra {0:.2f}".format(fo))
-        if zone_of(data) == "mgmt":                                 # đích ở vùng quản trị
-            if key in ("c2", "brute"):
-                key = "auth"
-                notes.append("đích thuộc vùng quản trị")
-            elif key in ("exfil", "ingress"):
-                key = "internal"
-                notes.append("đích thuộc vùng quản trị")
-        label, tech = BEH[key]
-        return key, label, tech, [(f, raw[f]) for f in basis], "svc_rarity" in S, notes
-    key, basis, best = "web", [], -1.0
-    for f, v in S.items():
-        h = WEB_VOTE.get(f)
-        if h and v > best:
-            key, basis, best = h, [f], v
-    label = WEB[key]
-    return key, label, WEB_TECH, [(f, raw[f]) for f in basis], False, notes
 
 def pick_mits(tech, mits):
     """Trả (các mitigation hiện trên thẻ, số mục còn lại). Mã trong MIT_PICK không có trong playbook thì bị bỏ qua."""
@@ -376,9 +253,8 @@ def build_message(rule, data):
     severity = data.get("severity", "")
     why      = data.get("why", "")
 
-    critical = level >= 15
-    head = "🔴 <b>ANOMALY - CRITICAL</b>" if critical else ("🟠 <b>ANOMALY - HIGH</b>" if level >= 12 else "🟡 <b>ANOMALY</b>")
-    if module == "anomaly_if_rt" and not critical:
+    head = "🟠 <b>ANOMALY - HIGH</b>" if level >= 12 else "🟡 <b>ANOMALY</b>"
+    if module == "anomaly_if_rt":
         head = "⚡ <b>ANOMALY - CẢNH BÁO NHANH</b>" + (" 🟠 <b>HIGH</b>" if level >= 12 else "")
     L = [head]
     L.append("📝 <b>Rule</b> {0} (level {1}) | {2}".format(e(rid), level, e(MODULE_NAME.get(module, module))))
@@ -387,13 +263,11 @@ def build_message(rule, data):
     if module in BEH_MODULES:
         port = int(_num(data.get("dport_top")) or 0)
         n_ports = int(_num(data.get("n_ports")) or 0)
-        z_ports = _num(dict(parse_reasons(why)).get("log_n_ports")) or 0.0
-        # dports: danh sách cổng đích ghép sẵn ("22,80"), anomaly.py phát kèm; cũ chưa có thì rỗng.
+        # dports: danh sách cổng đích ghép sẵn ("22,80") do anomaly.py phát kèm.
         dports = [p.strip() for p in str(data.get("dports") or "").split(",") if p.strip().isdigit()]
         # Dò nhiều cổng thì mỗi cổng chỉ vài luồng, "cổng nhiều luồng nhất" gần như ngẫu nhiên: ghi số cổng thay cho một cổng.
-        # Cảnh báo từ anomaly.py cũ chưa có n_ports thì chỉ coi là nhiều cổng khi log_n_ports chạm trần độ lệch (+50).
-        if n_ports >= 10 or (not n_ports and z_ports >= 50):
-            extra = " | <b>Cổng</b>: nhiều cổng" + (", {0} cổng khác nhau".format(n_ports) if n_ports else "")
+        if n_ports >= 10:
+            extra = " | <b>Cổng</b>: nhiều cổng, {0} cổng khác nhau".format(n_ports)
         elif inbound and 2 <= n_ports <= 3 and len(dports) == n_ports:
             extra = " | <b>Cổng</b> " + ", ".join(dports)
         elif inbound and port:
@@ -424,23 +298,15 @@ def build_message(rule, data):
                 vi = "thấp hơn lưu lượng nền."
             L.append("• <code>{0}</code> ({1}){2}".format(e(feat), e(z), ": " + e(vi) if vi else ""))
 
-    if data.get("loai"):
-        # anomaly.py mới gán sẵn loại hành vi, kỹ thuật và mức tin cậy (cùng kết luận dùng để quyết định chặn): thẻ chỉ hiển thị.
-        kt = str(data.get("ky_thuat") or "")
-        tech = (kt.split(",") if "," in kt else kt) or None
-        bc = str(data.get("bang_chung") or "")
-        txt = e(data.get("ten_hanh_vi") or data.get("loai"))
-        if bc:
-            txt += " (bằng chứng: " + e(bc) + ")"
-        L.append("🎯 <b>Hành vi</b>: " + txt)
-        L.append("🧪 <b>Tin cậy</b>: " + e(TIN_CAY_VI.get(str(data.get("tin_cay")), data.get("tin_cay") or "")))
-    else:
-        key, label, tech, basis, rare, notes = suspect(module, reasons, data)
-        txt = e(label) + (", qua dịch vụ hoặc cổng hiếm gặp so với nền" if rare and key != "unknown" else "")
-        cand = ["<code>{0}</code> {1}".format(e(f), e(z)) for f, z in basis] + [e(n) for n in notes]
-        if cand:
-            txt += " (căn cứ: " + ", ".join(cand) + ")"
-        L.append("🎯 <b>Nghi ngờ</b>: " + txt)
+    # Loại hành vi, kỹ thuật và mức tin cậy do anomaly.py (su_co.py) gán, cùng kết luận dùng để quyết định chặn: thẻ chỉ hiển thị.
+    kt = str(data.get("ky_thuat") or "")
+    tech = (kt.split(",") if "," in kt else kt) or None
+    bc = str(data.get("bang_chung") or "")
+    txt = e(data.get("ten_hanh_vi") or data.get("loai") or "")
+    if bc:
+        txt += " (bằng chứng: " + e(bc) + ")"
+    L.append("🎯 <b>Hành vi</b>: " + txt)
+    L.append("🧪 <b>Tin cậy</b>: " + e(TIN_CAY_VI.get(str(data.get("tin_cay")), data.get("tin_cay") or "")))
     head, rest = attack_lines(tech)
     L.append(head)
     L.extend(rest)
@@ -448,10 +314,6 @@ def build_message(rule, data):
     if str(data.get("ar_action") or "") == "block":
         L.append("⛔ <b>Action</b>: anomaly.py phát tín hiệu chặn, Active Response (suricata-drop) tạm chặn {0} trên IPS, tự gỡ khi "
                  "hết thời hạn chặn. Cần xác minh và xử lý dứt điểm.".format(e(data.get("ar_target") or srcip)))
-    elif critical and inbound:
-        L.append("⛔ <b>Action</b>: đã tạm chặn địa chỉ nguồn bên ngoài {0} qua Active Response (suricata-drop) trên IPS, tự gỡ sau 15 giây. Cần xác minh và xử lý dứt điểm.".format(e(srcip)))
-    elif critical:
-        L.append("⛔ <b>Action</b>: đã tạm cô lập/chặn nguồn {0} qua Active Response (suricata-drop) trên IPS, tự gỡ sau 15 giây. Cần xử lý dứt điểm.".format(e(srcip)))
     return "\n".join(L)
 
 def main():

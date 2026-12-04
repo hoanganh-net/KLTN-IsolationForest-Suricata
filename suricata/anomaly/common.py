@@ -1,7 +1,6 @@
-"""common.py — hạ tầng dùng chung cho Behavior-IF và Web-App IF. Tách từ anomaly.py, logic nguyên vẹn."""
-import sys, os, json, math, time, re, gzip, ipaddress, collections, types, threading, base64, html
+"""common.py: phần dùng chung cho Behavior-IF và Web-App IF (đọc eve.json, chấm điểm, mức ưu tiên, ghi cảnh báo)."""
+import sys, os, json, time, gzip, ipaddress, threading
 from datetime import datetime
-from urllib.parse import unquote_plus, urlsplit, parse_qsl
 import numpy as np
 
 
@@ -143,17 +142,12 @@ def _tail_warm(path, max_bytes):
 
 def _chon_cot(m, feats, ten):
     """Gắn chỉ số cột cho một mô hình: 'feats' là các cột rừng học (theo thứ tự của mu/sd), 'feats_all' là bộ
-    đặc trưng tính cho mỗi đơn vị (med/scale theo bộ này). Joblib cũ không có 'feats_all' thì dùng 'feats'."""
-    fm = list(m.get("feats", [])); fa = list(m.get("feats_all", fm))
+    đặc trưng tính cho mỗi đơn vị (med/scale theo bộ này)."""
+    fm = list(m.get("feats", [])); fa = list(m.get("feats_all", []))
     if fa != feats or not fm or any(f not in feats for f in fm):
         sys.exit(f"[LỖI] {ten} dùng đặc trưng khác bộ hiện tại. Train lại ở notebook rồi xuất joblib.")
     m["idx"] = [feats.index(f) for f in fm]
     return m
-
-
-def _load(path, feats):
-    import joblib
-    return _chon_cot(joblib.load(path), feats, f"model '{path}'")
 
 
 def _load_web(path, feats):
