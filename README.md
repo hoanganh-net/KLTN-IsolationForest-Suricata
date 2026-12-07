@@ -196,6 +196,28 @@ Khai thác lỗ hổng:
 
 Tài nguyên của anomaly.py trên Suricata_IDS: trung bình 1,5% một lõi CPU khi chỉ có lưu lượng nền (5,6 giờ), cao nhất 12,2% ở lượt flooding; RAM 351-359 MB.
 
+## Kiểm thử tự động
+
+Kho không chứa dữ liệu thật nên các phép thử trong `tests/` chạy trên dữ liệu tự sinh có hạt giống cố định. Kết quả trên bộ dữ liệu vẫn là output của hai notebook.
+
+| Tệp | Nội dung kiểm |
+|---|---|
+| `test_isolationforest.py` | c(n), dải điểm, xếp hạng ngoại lai, tái lập theo hạt giống, chấm song song trùng chấm tuần tự, tương quan hạng với scikit-learn, z-score bền vững |
+| `test_web_features.py` | Đặc trưng từ vựng, tách đơn vị, đoạn mã trong văn bản tự do, thẻ được phép, kiểm tra miền, huấn luyện và chọn ngưỡng theo FPR |
+| `test_behavior_features.py` | Cột của hai tham chiếu, lịch chấm cửa sổ, độ hiếm dịch vụ, mức ưu tiên, huấn luyện và chấm tham chiếu |
+| `test_triage.py` | Gán loại hành vi, kỹ thuật ATT&CK, mức tin cậy, điều kiện chặn, trạng thái sự cố của Behavior-IF và Web-App IF |
+| `test_common.py` | Đọc eve.json kiểu tail, danh sách loại trừ, ngưỡng theo phân vị, chấm điểm, ghi cảnh báo cho Wazuh |
+| `test_nhat_quan.py` | Hàm trích chọn đặc trưng của `behavior.py`, `web.py` cho kết quả trùng `behavior_features.py`, `web_features.py` |
+| `test_he_thong.py` | Chạy engine của `anomaly.py` trên eve.json tự sinh: dò quét, dò đăng nhập SSH, bốn loại tấn công web, tới bản ghi cảnh báo và tín hiệu chặn |
+
+```
+pip install -r requirements-dev.txt
+ruff check .
+pytest --cov --cov-report=term
+```
+
+Pipeline GitHub Actions (`.github/workflows/ci.yml`) chạy ruff, pytest kèm báo cáo độ phủ và gitleaks trên toàn bộ lịch sử commit mỗi lần push. Báo cáo kiểm thử và độ phủ lưu ở mục Artifacts của từng lần chạy. Triển khai lên Suricata_IDS và Wazuh Manager vẫn làm thủ công.
+
 ## Chạy lại
 
 ```
@@ -221,3 +243,5 @@ python -m venv .venv
 | `wazuh/` | Bộ rule, integration Telegram, Active Response `suricata-drop`, dịch vụ `anomaly-ids` |
 | `docs/` | Hình của README |
 | `data/` | Chỗ đặt bộ dữ liệu, xem `data/README.md` |
+| `tests/`, `pyproject.toml`, `requirements-dev.txt` | Kiểm thử tự động, cấu hình ruff, pytest, độ phủ |
+| `.github/workflows/ci.yml` | Pipeline CI: ruff, pytest, gitleaks |

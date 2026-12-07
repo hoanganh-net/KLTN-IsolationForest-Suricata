@@ -1,0 +1,22 @@
+# Cấu hình công cụ kiểm tra mã cho kho (không dùng để đóng gói).
+
+[tool.ruff]
+target-version = "py313"
+extend-exclude = ["*.ipynb"]
+
+[tool.ruff.lint]
+# Lỗi cú pháp và lỗi logic phát hiện được bằng phân tích tĩnh (pyflakes: tên chưa định nghĩa, import thừa, biến không dùng).
+# Mã của kho viết gọn nhiều câu lệnh trên một dòng nên không bật các quy tắc trình bày E7xx.
+select = ["E9", "F"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.coverage.run]
+source = ["isolationforest", "web_features", "behavior_features", "suricata/anomaly"]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+show_missing = false
+skip_empty = true

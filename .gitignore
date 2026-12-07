@@ -11,3 +11,10 @@ chay_notebook.log
 nghien_cuu/
 # Dữ liệu thô và mã dựng dữ liệu: không đưa lên kho
 Raw-Data/
+# Kết quả kiểm thử chạy trên máy
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+ket_qua_kiem_thu.xml
