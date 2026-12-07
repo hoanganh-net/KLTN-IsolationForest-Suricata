@@ -57,7 +57,7 @@ EPISODE_VI = {
     "recurrence":   "tái diễn sau một khoảng yên",
     "blocked":      "đủ điều kiện chặn tự động",
 }
-# Mức tin cậy do anomaly.py (su_co.py) gán cho loại hành vi: mức của quy tắc theo số bằng chứng, không phải xác nhận tấn công.
+# Mức tin cậy do anomaly.py (triage.py) gán cho loại hành vi: mức của quy tắc theo số bằng chứng, không phải xác nhận tấn công.
 TIN_CAY_VI = {
     "xac_nhan": "cao (bằng chứng chính và bằng chứng đi kèm)",
     "suy_luan": "trung bình (một bằng chứng chính)",
@@ -301,7 +301,7 @@ def build_message(rule, data):
                 vi = "thấp hơn lưu lượng nền."
             L.append("• <code>{0}</code> ({1}){2}".format(e(feat), e(z), ": " + e(vi) if vi else ""))
 
-    # Loại hành vi, kỹ thuật và mức tin cậy do anomaly.py (su_co.py) gán, cùng kết luận dùng để quyết định chặn: thẻ chỉ hiển thị.
+    # Loại hành vi, kỹ thuật và mức tin cậy do anomaly.py (triage.py) gán, cùng kết luận dùng để quyết định chặn: thẻ chỉ hiển thị.
     kt = str(data.get("ky_thuat") or "")
     tech = (kt.split(",") if "," in kt else kt) or None
     bc = str(data.get("bang_chung") or "")

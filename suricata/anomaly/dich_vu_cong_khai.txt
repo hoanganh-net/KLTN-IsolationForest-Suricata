@@ -1,4 +1,4 @@
-# Dịch vụ của vùng nạn nhân mở cho người dùng bên ngoài (đọc bởi su_co.py, dùng chung cho anomaly.py và notebook Behavior-IF).
+# Dịch vụ của vùng nạn nhân mở cho người dùng bên ngoài (đọc bởi triage.py, dùng chung cho anomaly.py và notebook Behavior-IF).
 # Mỗi dòng: giao thức cổng. Kết nối từ vùng ngoài tới các dịch vụ này được tính độ hiếm như dịch vụ chiều vào phổ biến nhất
 # của lưu lượng nền (cổng 80), vì khi vận hành thật lưu lượng hợp lệ tới dịch vụ đã công khai có sẵn trong lưu lượng nền.
 # Cổng 80 đã có trong lưu lượng nền nên không cần khai báo. SSH (22) là dịch vụ quản trị, không khai báo.

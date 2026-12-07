@@ -41,7 +41,7 @@ Hạ tầng trên EVE-NG gồm vùng tấn công (172.16.99.0/24), vùng nạn n
 | `sqrt_mb_out` | căn bậc hai của số MB gửi đi | x | |
 | `sqrt_mb_in` | căn bậc hai của số MB nhận về | x | |
 
-Bốn đại lượng `log_n_conn`, `frac_out`, `periodicity`, `uniformity` không vào rừng, chỉ dùng cùng các đặc trưng trên để gán loại hành vi, kỹ thuật MITRE ATT&CK và mức tin cậy cho cảnh báo (`suricata/anomaly/su_co.py`, dùng chung cho notebook và runtime). Kết nối từ vùng ngoài tới dịch vụ khai báo trong `dich_vu_cong_khai.txt` nhận độ hiếm của khóa chiều vào phổ biến nhất.
+Bốn đại lượng `log_n_conn`, `frac_out`, `periodicity`, `uniformity` không vào rừng, chỉ dùng cùng các đặc trưng trên để gán loại hành vi, kỹ thuật MITRE ATT&CK và mức tin cậy cho cảnh báo (`suricata/anomaly/triage.py`, dùng chung cho notebook và runtime). Kết nối từ vùng ngoài tới dịch vụ khai báo trong `dich_vu_cong_khai.txt` nhận độ hiếm của khóa chiều vào phổ biến nhất.
 
 **Mô hình và ngưỡng.** 300 cây, seed cố định; ngưỡng là phân vị (1 − SCORE_Q) của điểm huấn luyện.
 
@@ -216,7 +216,7 @@ python -m venv .venv
 | `1_KLTN_BehaviorIF.ipynb`, `2_KLTN_WebAppIF.ipynb` | Huấn luyện, chọn ngưỡng, đánh giá, xuất mô hình |
 | `behavior_features.py`, `web_features.py` | Cửa sổ, tách đơn vị, đặc trưng, huấn luyện, chấm điểm, chọn ngưỡng; không giữ trạng thái |
 | `isolationforest.py` | Isolation Forest cài bằng NumPy để đối chiếu với scikit-learn |
-| `suricata/anomaly/` | Chương trình trực tuyến: `anomaly.py`, `common.py`, `behavior.py`, `web.py`, `su_co.py`, `whitelist.txt`, `dich_vu_cong_khai.txt` |
+| `suricata/anomaly/` | Chương trình trực tuyến: `anomaly.py`, `common.py`, `behavior.py`, `web.py`, `triage.py`, `whitelist.txt`, `dich_vu_cong_khai.txt` |
 | `suricata/` | Rule thu thân POST, cấu hình `eve-log` và `flow-timeouts` của Suricata_IDS |
 | `wazuh/` | Bộ rule, integration Telegram, Active Response `suricata-drop`, dịch vụ `anomaly-ids` |
 | `docs/` | Hình của README |

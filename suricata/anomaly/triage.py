@@ -1,4 +1,4 @@
-"""su_co.py: lớp đứng sau Isolation Forest của Behavior-IF, dùng chung cho anomaly.py (runtime) và behavior_features.py
+"""triage.py (phân loại và xử lý cảnh báo, alert triage): lớp đứng sau Isolation Forest của Behavior-IF, dùng chung cho anomaly.py (runtime) và behavior_features.py
 (notebook) để hai bên cùng một logic. Lớp này không tự phát cảnh báo: chỉ xét những cửa sổ IF đã gắn cờ.
 
 phan_loai(): gán loại hành vi, kỹ thuật ATT&CK và mức tin cậy cho một cửa sổ bị gắn cờ, theo bằng chứng của chính cửa sổ đó

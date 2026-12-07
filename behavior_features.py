@@ -12,9 +12,9 @@ from sklearn.ensemble import IsolationForest as SkIF
 
 from isolationforest import IsolationForest
 
-# Lớp sau IF (phân loại hành vi, chính sách sự cố) nằm ở suricata/anomaly/su_co.py, dùng chung với anomaly.py.
+# Lớp sau IF (phân loại hành vi, chính sách sự cố) nằm ở suricata/anomaly/triage.py, dùng chung với anomaly.py.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "suricata", "anomaly"))
-import su_co
+import triage
 
 # 1. Đọc bản ghi flow
 COLS = ["start", "end", "src", "dst", "dport", "proto", "bytes_toserver", "bytes_toclient",
@@ -53,10 +53,10 @@ def rarity_of(key, rar_counts, rar_total):
 
 
 def rar_of(d, rar_counts, rar_total):
-    """Độ hiếm dịch vụ của từng luồng. Kết nối từ vùng ngoài tới dịch vụ công khai (su_co.CONG_KHAI) tra theo khóa chiều vào
+    """Độ hiếm dịch vụ của từng luồng. Kết nối từ vùng ngoài tới dịch vụ công khai (triage.CONG_KHAI) tra theo khóa chiều vào
     phổ biến nhất, như runtime."""
     keys = svc_keys(d)
-    table = {k: rarity_of(su_co.khoa_do_hiem(k, rar_counts), rar_counts, rar_total) for k in keys.unique()}
+    table = {k: rarity_of(triage.khoa_do_hiem(k, rar_counts), rar_counts, rar_total) for k in keys.unique()}
     return keys.map(table).to_numpy(float)
 
 
@@ -74,13 +74,13 @@ CUA_SO = {"out": (0.5, 0.25), "in": (0.5, 0.25)}             # (độ dài cửa
 RT_DELAY_S, RT_STEP_S = 75, 10
 RT_QUIET_S = {"out": 900, "in": 900}                         # sự cố đóng sau chừng này giây không còn cửa sổ vượt ngưỡng
 CHAM_TIEP = {"out": False, "in": False}                      # cửa sổ đã vượt ngưỡng không mở thêm cửa sổ mới của sự cố
-# Cửa sổ đã vượt ngưỡng vẫn được xét lại mỗi lần có thêm luồng: loại hành vi, mức tin cậy, tín hiệu chặn (su_co.xet).
+# Cửa sổ đã vượt ngưỡng vẫn được xét lại mỗi lần có thêm luồng: loại hành vi, mức tin cậy, tín hiệu chặn (triage.xet).
 XET_LAI = True
 RT_RECUR_S = 300                                             # cập nhật "recurrence" sau chừng này giây yên (ANOMALY_RT_RECUR_S)
 RT_RENOTIFY_S = 15                                           # nhắc tín hiệu chặn (ANOMALY_RT_RENOTIFY_S)
 # Cột rừng học theo từng chiều. Cả hai chiều dùng 5 cột của hành vi dồn dập; chiều ra thêm sqrt_mb_out và sqrt_mb_in để thấy
 # lượt tải lên, tải về có tổng dung lượng lớn bất thường. Các đại lượng còn lại của FEATS không vào rừng, chỉ làm bằng chứng
-# khi phân loại hành vi (su_co.phan_loai); phần diễn giải (top_dac_trung, explain() của anomaly.py) chỉ xét cột rừng.
+# khi phân loại hành vi (triage.phan_loai); phần diễn giải (top_dac_trung, explain() của anomaly.py) chỉ xét cột rừng.
 FEATS_RT = {"out": ["log_peak_cpm", "log_throughput", "log_n_ports", "frac_incomplete", "svc_rarity", "sqrt_mb_out",
                     "sqrt_mb_in"],
             "in": ["log_peak_cpm", "log_throughput", "log_n_ports", "frac_incomplete", "svc_rarity"]}
@@ -323,7 +323,7 @@ def vuot_nguong(Q, thr, cham_tiep, xet_lai=XET_LAI):
 
 
 def bao_rt(Q, ix, thr, chi_tiet=False):
-    """Trạng thái báo của các lần chấm ix (từ vuot_nguong) theo su_co.xet, như anomaly.py: lần đầu của mỗi cửa sổ mở cửa sổ
+    """Trạng thái báo của các lần chấm ix (từ vuot_nguong) theo triage.xet, như anomaly.py: lần đầu của mỗi cửa sổ mở cửa sổ
     mới của sự cố, các lần sau là xét lại. Lần chấm được xử lý theo thứ tự engine gặp (lần đọc rồi đầu cửa sổ); cửa sổ vượt
     ngưỡng ở lần chấm cuối được engine xử lý ở lần đọc kế tiếp. Trả mảng trạng thái ('' khi chỉ cộng dồn); chi_tiet=True
     trả thêm bảng loại hành vi, tin cậy, kỹ thuật và tín hiệu chặn của từng lần chấm."""
@@ -343,11 +343,11 @@ def bao_rt(Q, ix, thr, chi_tiet=False):
     ep = {}
     for k in np.lexsort((ws, batch)):
         i = ix[k]
-        zs = su_co.zone(src[k])
-        pl = su_co.phan_loai(Q["X"][i], Q["med"], Q["scale"], huong, zs, su_co.zone(dst[k]), Q["dport_top"][i],
+        zs = triage.zone(src[k])
+        pl = triage.phan_loai(Q["X"][i], Q["med"], Q["scale"], huong, zs, triage.zone(dst[k]), Q["dport_top"][i],
                              Q["n_top"][i])
-        chan = huong == "in" and su_co.chan_duoc(pl, zs)
-        state, _, phat_chan = su_co.xet(ep, cap[k], ws[k], sev[k], pl, RT_QUIET_S[huong], RT_RECUR_S, RT_RENOTIFY_S, chan,
+        chan = huong == "in" and triage.chan_duoc(pl, zs)
+        state, _, phat_chan = triage.xet(ep, cap[k], ws[k], sev[k], pl, RT_QUIET_S[huong], RT_RECUR_S, RT_RENOTIFY_S, chan,
                                         cua_so_moi=bool(moi[k]))
         st[k] = state or ""
         if chi_tiet:

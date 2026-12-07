@@ -13,7 +13,7 @@ from datetime import datetime
 from urllib.parse import parse_qsl, unquote_plus, urlsplit
 
 import numpy as np
-import su_co
+import triage
 from common import (
     _emit,
     _load_web,
@@ -407,7 +407,7 @@ def _build_web(model_path="web_app_if_model.joblib"):
 
     def _xu_ly(recs, mq, mb, ep, da_xet=None):
         """Chấm một lô request (mỗi phần tử: (rec, thời điểm request, trường thời gian)), rồi gom theo sự cố của (nguồn, máy
-        chủ web) và chỉ phát cảnh báo khi sự cố có thông tin mới (su_co.xet_web).
+        chủ web) và chỉ phát cảnh báo khi sự cố có thông tin mới (triage.xet_web).
         Mỗi request là một lần xét của sự cố, đại diện bằng giá trị vượt ngưỡng xa nhất (cùng cách chọn đơn vị trong một
         trường); mọi giá trị bị gắn cờ vẫn được đếm cho tín hiệu chặn, các giá trị còn lại ghi kèm cảnh báo. Một request vì vậy
         phát tối đa một cảnh báo. da_xet: giao dịch HTTP đã xét; POST có cả chuỗi truy vấn và thân nằm ở hai event của Suricata
@@ -419,7 +419,7 @@ def _build_web(model_path="web_app_if_model.joblib"):
             ds = []
             for module, lab, sc, reasons, thr, oor, don_vi in alerts:
                 n += 1
-                pl = su_co.phan_loai_web(reasons, oor, don_vi)
+                pl = triage.phan_loai_web(reasons, oor, don_vi)
                 ds.append((module, lab, sc, reasons, thr, oor, pl))
             k = max(range(len(ds)), key=lambda i: ds[i][2] - ds[i][4])   # vượt ngưỡng xa nhất; bằng nhau lấy giá trị đầu
             module, lab, sc, reasons, thr, oor, pl = ds[k]
@@ -428,9 +428,9 @@ def _build_web(model_path="web_app_if_model.joblib"):
             if da_xet is not None and gd is not None and not chi_dem:
                 da_xet[gd] = None
                 if len(da_xet) > 100000: da_xet.popitem(last=False)
-            zs = su_co.zone(rec["src_ip"])
+            zs = triage.zone(rec["src_ip"])
             key = (rec["src_ip"], rec["host"] or rec["dest_ip"])
-            state, e, chan = su_co.xet_web(ep, key, t, _severity(sc, thr), pl, WEB_QUIET_S, WEB_RECUR_S, WEB_AR_N,
+            state, e, chan = triage.xet_web(ep, key, t, _severity(sc, thr), pl, WEB_QUIET_S, WEB_RECUR_S, WEB_AR_N,
                                            WEB_AR_TF, WEB_AR_REARM_S, zs == "ext", len(ds), chi_dem)
             e.setdefault("id", f"{key[0]}>{key[1]}@{datetime.fromtimestamp(e['start']).isoformat(timespec='seconds')}")
             if state is None:
@@ -441,7 +441,7 @@ def _build_web(model_path="web_app_if_model.joblib"):
                    "host": rec["host"], "method": rec["method"], "url": rec["url"], "location": lab, "score": sc,
                    "thr": thr, "reasons": reasons, **wt, **({"out_of_range": oor} if oor else {}),
                    "episode": e["id"], "episode_state": state, "episode_requests": e["n"],
-                   "loai": pl["loai"], "ten_hanh_vi": su_co.TEN_WEB[pl["loai"]], "ky_thuat": "T1190",
+                   "loai": pl["loai"], "ten_hanh_vi": triage.TEN_WEB[pl["loai"]], "ky_thuat": "T1190",
                    "tin_cay": pl["tin_cay"], "bang_chung": "; ".join(pl["bang_chung"]),
                    **({"so_gia_tri": len(ds), "gia_tri_khac": "; ".join(f"{d[1]} {d[2]:.3f} {d[6]['loai']}" for d in khac)}
                       if khac else {}),

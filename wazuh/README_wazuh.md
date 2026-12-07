@@ -25,7 +25,7 @@ sudo suricata -T -c /etc/suricata/suricata.yaml && sudo systemctl restart surica
 
 ```bash
 sudo mkdir -p /opt/ml /var/log/suricata-anomaly
-sudo cp suricata/anomaly/{anomaly.py,common.py,behavior.py,web.py,su_co.py,whitelist.txt,dich_vu_cong_khai.txt} /opt/ml/
+sudo cp suricata/anomaly/{anomaly.py,common.py,behavior.py,web.py,triage.py,whitelist.txt,dich_vu_cong_khai.txt} /opt/ml/
 sudo cp net_if_model.joblib web_app_if_model.joblib /opt/ml/
 sudo cp wazuh/anomaly-ids.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now anomaly-ids

@@ -10,7 +10,7 @@ import types
 from datetime import datetime
 
 import numpy as np
-import su_co
+import triage
 from common import (
     WHITELIST_PATH,
     _chon_cot,
@@ -53,14 +53,14 @@ def _build_behavior(model_path="net_if_model.joblib"):
     # Lượt lặp lại trên cùng cặp sau ít nhất TAI_DIEN_S giây không có cửa sổ bị gắn cờ được báo thành cập nhật "recurrence"
     # của sự cố đang mở thay vì bị gom im lặng. 0 là tắt.
     TAI_DIEN_S = float(os.environ.get("ANOMALY_RT_RECUR_S") or 300)
-    su_co.BRUTE_MIN_CONN = BRUTE_MIN_CONN
+    triage.BRUTE_MIN_CONN = BRUTE_MIN_CONN
     DPORTS_MAX = 10                                            # số cổng đích tối đa liệt kê kèm cảnh báo (thẻ chỉ dùng khi ít cổng)
     _TZ = re.compile(r"([+-]\d{2})(\d{2})$")
     WL_IPS, WL_NETS = _load_whitelist(WHITELIST_PATH)
     print(f"[BEHAVIOR-IF] danh sách loại trừ: {len(WL_IPS) + len(WL_NETS)} mục"
           + (f" từ {os.path.abspath(WHITELIST_PATH)}" if WL_IPS or WL_NETS else f" (không thấy {WHITELIST_PATH})"), flush=True)
     print("[BEHAVIOR-IF] dịch vụ công khai (độ hiếm như dịch vụ chiều vào phổ biến nhất): "
-          + (", ".join(k.replace("|", " ") for k in sorted(su_co.CONG_KHAI)) or "không khai báo"), flush=True)
+          + (", ".join(k.replace("|", " ") for k in sorted(triage.CONG_KHAI)) or "không khai báo"), flush=True)
 
     def whitelisted(ip):
         if ip in WL_IPS: return True
@@ -87,7 +87,7 @@ def _build_behavior(model_path="net_if_model.joblib"):
             return a.is_multicast or a.is_reserved or a.is_loopback or a.is_link_local or a.is_unspecified
         except (ValueError, TypeError): return True
 
-    zone = su_co.zone                                          # victim / mgmt / ext, cùng định nghĩa với notebook
+    zone = triage.zone                                          # victim / mgmt / ext, cùng định nghĩa với notebook
 
     def keep_pair(s, d):
         # Hai chiều chấm theo bên khởi tạo: chiều ra dùng tham chiếu "out", chiều vào dùng tham chiếu "inbound" (nếu có).
@@ -189,7 +189,7 @@ def _build_behavior(model_path="net_if_model.joblib"):
         st = parse(fl.get("start"))
         if st is None: return None
         en = parse(fl.get("end")) or st
-        key = su_co.khoa_do_hiem(svc_key(direction, zone(other), o.get("proto") or "", dp), rar_counts)  # dịch vụ công khai
+        key = triage.khoa_do_hiem(svc_key(direction, zone(other), o.get("proto") or "", dp), rar_counts)  # dịch vụ công khai
         return (s, d), (st, fl.get("bytes_toserver", 0) or 0, fl.get("bytes_toclient", 0) or 0,
                         max(0.0, en - st), dp, _is_incomplete(o), rarity_of(key, rar_counts, rar_total))
 
@@ -236,7 +236,7 @@ def _build_behavior(model_path="net_if_model.joblib"):
         direction = "out" if zs == "victim" else "in"
         n_lap = int(key[9]) if len(key) > 9 else 0
         extra = dict(extra or {})
-        beh = extra.pop("_behavior", "")                        # nhãn do su_co gán: scan, hoặc brute/flood khi có tín hiệu chặn
+        beh = extra.pop("_behavior", "")                        # nhãn do triage gán: scan, hoặc brute/flood khi có tín hiệu chặn
         _emit({"module": "anomaly_if_rt", "time": datetime.now().isoformat(timespec="seconds"),
                "src_ip": src, "dest_ip": dst, "ext_ip": other, "n_conn": int(n), "n_rep": n_lap,
                "direction": direction, "dport_top": top,
@@ -328,7 +328,7 @@ def _build_behavior(model_path="net_if_model.joblib"):
 
             def bo_qua(k, ws):
                 # Cửa sổ đã gắn cờ vẫn được dựng lại khi có thêm luồng để xét lại loại hành vi, mức tin cậy và tín hiệu chặn
-                # (su_co.xet với cua_so_moi=False), nhưng không tính thành cửa sổ mới của sự cố.
+                # (triage.xet với cua_so_moi=False), nhưng không tính thành cửa sổ mới của sự cố.
                 if ws < s.t_from or k in c.done:
                     return True
                 if clock > ws + W + D:                           # lần chấm cuối của cửa sổ này
@@ -343,10 +343,10 @@ def _build_behavior(model_path="net_if_model.joblib"):
                     ws = kk[5] * W + kk[4]
                     zs = zone(kk[0])
                     huong = "out" if zs == "victim" else "in"
-                    pl = su_co.phan_loai(X[i], c.m["med"], c.m["scale"], huong, zs, zone(kk[1]), kk[6], kk[10])
-                    chan = c.theo_nhan and su_co.chan_duoc(pl, zs)
+                    pl = triage.phan_loai(X[i], c.m["med"], c.m["scale"], huong, zs, zone(kk[1]), kk[6], kk[10])
+                    chan = c.theo_nhan and triage.chan_duoc(pl, zs)
                     c.fired.add(k4)
-                    state, e, phat_chan = su_co.xet(c.ep, (kk[0], kk[1]), ws, _severity(sc, c.thr), pl, c.quiet,
+                    state, e, phat_chan = triage.xet(c.ep, (kk[0], kk[1]), ws, _severity(sc, c.thr), pl, c.quiet,
                                                     TAI_DIEN_S, NHAC_NHAN_S, chan, cua_so_moi=moi)
                     e.setdefault("id", f"{kk[0]}>{kk[1]}@{_iso(e['start'])}")
                     reasons = explain(X[i][c.idx], np.asarray(c.m["med"])[c.idx], np.asarray(c.m["scale"])[c.idx], c.ten)
@@ -354,7 +354,7 @@ def _build_behavior(model_path="net_if_model.joblib"):
                     extra = {"episode": e["id"], "episode_state": state or "", "episode_start": _iso(e["start"]),
                              "episode_windows": e["n"], "t_det_s": round(clock - ws, 1),
                              "lat_s": round(time.time() - kk[7], 1),
-                             "loai": pl["loai"], "ten_hanh_vi": su_co.TEN[pl["loai"]], "tin_cay": pl["tin_cay"],
+                             "loai": pl["loai"], "ten_hanh_vi": triage.TEN[pl["loai"]], "tin_cay": pl["tin_cay"],
                              "ky_thuat": kt if isinstance(kt, str) else (",".join(kt) if kt else ""),
                              "bang_chung": "; ".join(pl["bang_chung"]),
                              "_behavior": pl["loai"] if (pl["loai"] == "scan" or phat_chan) else ""}
@@ -418,16 +418,16 @@ def _build_behavior(model_path="net_if_model.joblib"):
                 kk = keys[i]; ws = kk[5] * c.W + kk[4]
                 zs = zone(kk[0])
                 reasons = explain(X[i][c.idx], np.asarray(m["med"])[c.idx], np.asarray(m["scale"])[c.idx], c.ten)
-                pl = su_co.phan_loai(X[i], m["med"], m["scale"], d, zs, zone(kk[1]), kk[6], kk[10])
-                chan = d == "in" and THEO_NHAN and su_co.chan_duoc(pl, zs)
-                state, e, phat_chan = su_co.xet(c.ep, (kk[0], kk[1]), ws, _severity(float(diem[i]), c.thr), pl, c.quiet,
+                pl = triage.phan_loai(X[i], m["med"], m["scale"], d, zs, zone(kk[1]), kk[6], kk[10])
+                chan = d == "in" and THEO_NHAN and triage.chan_duoc(pl, zs)
+                state, e, phat_chan = triage.xet(c.ep, (kk[0], kk[1]), ws, _severity(float(diem[i]), c.thr), pl, c.quiet,
                                                 TAI_DIEN_S, NHAC_NHAN_S, chan)
                 e.setdefault("id", f"{kk[0]}>{kk[1]}@{_iso(e['start'])}")
                 if state is not None:
                     n += 1
                     kt = pl["ky_thuat"]
                     ex = {"episode": e["id"], "episode_state": state, "episode_start": _iso(e["start"]),
-                          "episode_windows": e["n"], "loai": pl["loai"], "ten_hanh_vi": su_co.TEN[pl["loai"]],
+                          "episode_windows": e["n"], "loai": pl["loai"], "ten_hanh_vi": triage.TEN[pl["loai"]],
                           "tin_cay": pl["tin_cay"], "ky_thuat": kt if isinstance(kt, str) else (",".join(kt) if kt else ""),
                           "bang_chung": "; ".join(pl["bang_chung"]),
                           "_behavior": pl["loai"] if (pl["loai"] == "scan" or phat_chan) else ""}
