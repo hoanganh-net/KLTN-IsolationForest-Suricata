@@ -11,7 +11,8 @@ select = ["E9", "F"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# Tắt faulthandler: trên Windows nó in "access violation" giả khi joblib (loky) tạo tiến trình con, dù phép thử vẫn qua.
+addopts = "-q -p no:faulthandler"
 
 [tool.coverage.run]
 source = ["isolationforest", "web_features", "behavior_features", "suricata/anomaly"]

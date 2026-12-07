@@ -26,7 +26,7 @@ def test_tail_giu_dong_ghi_do_va_doc_lai_khi_xoay_vong(tmp_path):
 def test_tail_start_va_doc_lai_luc_khoi_dong(tmp_path):
     p = tmp_path / "eve.json"
     dong = [json.dumps({"i": i}) for i in range(100)]
-    p.write_text("\n".join(dong) + "\n", encoding="utf-8")
+    p.write_text("\n".join(dong) + "\n", encoding="utf-8", newline="\n")
     assert common._tail_start(str(p))["pos"] == p.stat().st_size      # trực tuyến: chỉ đọc sự kiện mới
     lines, st = common._tail_warm(str(p), max_bytes=200)
     assert lines and lines[-1] == dong[-1]
@@ -88,8 +88,10 @@ def test_ghi_canh_bao_jsonl(tmp_path, monkeypatch):
     log = tmp_path / "anomaly_alerts.jsonl"
     monkeypatch.setattr(common, "ALERT_LOG", str(log))
     common._emit({"module": "anomaly_if_rt", "src_ip": "203.0.113.5", "dest_ip": "192.168.10.10", "score": 0.9,
-                  "thr": 0.6, "reasons": [["log_peak_cpm", 7.25], ["frac_incomplete", 3.0]]})
-    rec = json.loads(log.read_text(encoding="utf-8").strip())
+                  "thr": 0.6, "reasons": [["log_peak_cpm", 7.25], ["frac_incomplete", 3.0]],
+                  "ten_hanh_vi": "Dò đăng nhập"})
+    rec = json.loads(log.read_text(encoding="utf-8").strip())        # tệp luôn là UTF-8, kể cả trên Windows (lỗi đã sửa 07/12)
+    assert rec["ten_hanh_vi"] == "Dò đăng nhập"
     assert rec["srcip"] == "203.0.113.5" and rec["dstip"] == "192.168.10.10"   # tên trường theo quy ước Wazuh
     assert "src_ip" not in rec and "reasons" not in rec and "thr" not in rec   # không ghi mảng lồng, không lộ ngưỡng
     assert rec["why"] == "log_peak_cpm(+7.2), frac_incomplete(+3.0)"

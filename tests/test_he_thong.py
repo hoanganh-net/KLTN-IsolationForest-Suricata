@@ -87,7 +87,7 @@ def _chuan_bi_web(tmp_path):
         dong.append(ev(310 + j, "203.0.113.66", "/index.php?id=" + quote(p)))
     dong.append(ev(330, "192.168.20.5", "/index.php?id=" + quote("' OR 1=1--")))   # vùng quản trị: bỏ qua
     eve = tmp_path / "eve.json"
-    eve.write_text("\n".join(dong) + "\n", encoding="utf-8")
+    eve.write_text("\n".join(dong) + "\n", encoding="utf-8", newline="\n")
     return mo_hinh, eve
 
 
@@ -199,7 +199,7 @@ def test_behavior_if_tu_eve_json_toi_canh_bao(tmp_path, monkeypatch):
                         "tcp": {"state": tt, "syn": True}})
             for i, (st, en, s, d, dp, pr, bo, bi, tt, _, _) in enumerate(sorted(luong))]
     eve = tmp_path / "eve.json"
-    eve.write_text("\n".join(dong) + "\n", encoding="utf-8")
+    eve.write_text("\n".join(dong) + "\n", encoding="utf-8", newline="\n")
     log = tmp_path / "anomaly_alerts.jsonl"
     monkeypatch.setattr(common, "ALERT_LOG", str(log))
     monkeypatch.setattr(behavior, "WHITELIST_PATH", str(tmp_path / "khong_co.txt"))

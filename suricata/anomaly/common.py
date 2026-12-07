@@ -55,7 +55,7 @@ def _perf_add(**kw):
 def _perf_write(rec):
     try:
         rec["time"] = datetime.now().isoformat(timespec="seconds")
-        with open(PERF_LOG, "a") as f: f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        with open(PERF_LOG, "a", encoding="utf-8") as f: f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     except Exception: pass
 
 def _proc_cpu_rss():
@@ -105,7 +105,8 @@ def explain(x, center, scale, feature_names, k=3, clip=50.0):
 
 
 def _open(path):
-    return gzip.open(path, "rt", errors="ignore") if path.endswith(".gz") else open(path, "r", errors="ignore")
+    return (gzip.open(path, "rt", encoding="utf-8", errors="ignore") if path.endswith(".gz")
+            else open(path, "r", encoding="utf-8", errors="ignore"))
 
 
 def _tail_lines(path, st):
@@ -231,5 +232,5 @@ def _emit(alert):
     if "dest_ip" in alert: alert["dstip"] = alert.pop("dest_ip")
     print(f"🚨 [{alert['module']}] {alert.get('srcip')} → {alert.get('dstip') or alert.get('host') or ''} "
           f"score={alert['score']:.3f} ({alert.get('location','')})" + (f" vì {why}" if why else ""), flush=True)
-    with open(ALERT_LOG, "a") as f:
+    with open(ALERT_LOG, "a", encoding="utf-8") as f:  # eve.json và tệp Wazuh đọc là UTF-8, kể cả khi chạy thử trên Windows
         f.write(json.dumps(alert, ensure_ascii=False) + "\n")
