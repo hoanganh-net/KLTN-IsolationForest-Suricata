@@ -15,7 +15,7 @@ Nhánh phát hiện bất thường chạy song song với nhánh chữ ký củ
 
 - **Ngoại tuyến:** hai notebook huấn luyện, chọn ngưỡng trên tập kiểm định, đánh giá trên tập kiểm thử và xuất `net_if_model.joblib`, `web_app_if_model.joblib`.
 - **Trực tuyến:** `suricata/anomaly/anomaly.py` chạy trên Suricata_IDS, đọc `eve.json`, ghi cảnh báo JSON vào `/var/log/suricata-anomaly/anomaly_alerts.jsonl`.
-- **Wazuh:** agent đọc tệp cảnh báo, manager phân mức bằng rule 100300-100310, gửi Telegram qua `custom-telegram-anomaly` và gọi `suricata-drop` trên Suricata_IPS khi cảnh báo mang tín hiệu chặn. Cách triển khai: [`wazuh/README_wazuh.md`](wazuh/README_wazuh.md).
+- **Wazuh:** agent đọc tệp cảnh báo, manager phân mức bằng rule 100300-100320, gửi Telegram qua `custom-telegram-anomaly` và gọi `suricata-drop` trên Suricata_IPS khi cảnh báo mang tín hiệu chặn. Cách triển khai: [`wazuh/README_wazuh.md`](wazuh/README_wazuh.md).
 
 ![Sơ đồ hệ thống mạng thực nghiệm](docs/so_do_mang.png)
 
@@ -36,7 +36,7 @@ Hạ tầng trên EVE-NG gồm vùng tấn công (172.16.99.0/24), vùng nạn n
 | `log_peak_cpm` | log(1 + số kết nối nhiều nhất trong 60 giây) | x | x |
 | `log_throughput` | log(1 + tổng byte / tổng thời lượng luồng) | x | x |
 | `log_n_ports` | log(1 + số cổng đích khác nhau) | x | x |
-| `frac_incomplete` | tỷ lệ luồng TCP dừng ở `syn_sent`, `syn_recv` | x | x |
+| `frac_incomplete` | tỷ lệ luồng dừng ở `syn_sent`, `syn_recv` trên tổng số luồng | x | x |
 | `svc_rarity` | trung bình của −log10((n(k) + 1) / (N + 1)), k là khóa dịch vụ (chiều, vùng đầu kia, giao thức, cổng), n(k) và N đếm trên tập huấn luyện | x | x |
 | `sqrt_mb_out` | căn bậc hai của số MB gửi đi | x | |
 | `sqrt_mb_in` | căn bậc hai của số MB nhận về | x | |
@@ -104,7 +104,7 @@ Tập kiểm định được phát lại theo đúng thứ tự Suricata ghi b�
 | Web-Query IF | 63.786 | 0,6764 / 0,6785 | 0,169% (40.755 giá trị) |
 | Web-Body IF | 35.055 | 0,6508 / 0,6466 | 0,120% (15.053 giá trị) |
 
-**Kết quả trên tập kiểm thử** (bản tự cài; request hợp lệ của script duyệt web, CSIC 2010 và nguồn tổng hợp; tấn công của lab, CSIC 2010, ECML/PKDD 2007 và chuỗi ghép):
+**Kết quả trên tập kiểm thử** (bản tự cài; request hợp lệ của script duyệt web, gửi tay trên lab, CSIC 2010 và nguồn tổng hợp; tấn công của lab, CSIC 2010, ECML/PKDD 2007 và chuỗi ghép):
 
 | Chỉ số | GET | POST |
 |---|---|---|
@@ -152,6 +152,7 @@ FPR theo giá trị: Web-Query IF 0,115% (138/120.242), Web-Body IF 0,317% (76/2
 | 100308 | con của 100307, `severity` = `high` | 12 | x | |
 | 100309 | `ar_action` = `block` (nhắc chặn khi sự cố còn tiếp diễn) | 12 | | x |
 | 100310 | con của 100309, `episode_state` khác `ongoing` | 12 | x | x |
+| 100320 | alert của rule thu thân POST (`KLTN POST body capture`) | 0 | | |
 
 - `severity` = `high` khi (điểm − ngưỡng) / (1 − ngưỡng) ≥ 0,15.
 - anomaly.py gom cảnh báo theo sự cố: Behavior-IF theo cặp máy, Web-App IF theo cặp nguồn và máy chủ web, mỗi request tối đa một cảnh báo. Trong một sự cố, cảnh báo chỉ được phát khi mức tăng, có loại hành vi mới, một loại lần đầu đạt mức tin cậy cao, hành vi lặp lại sau 300 giây yên lặng hoặc cần nhắc chặn.
@@ -190,9 +191,9 @@ Khai thác lỗ hổng:
 |---|---|---|---|
 | CVE-2025-55182 (React2Shell) | Web-Query IF, 0,871, 5 giây | chiều ra, 0,730, 13 giây | Có |
 | CVE-2026-42271 (LiteLLM) | Web-Query IF, kiểm tra miền, 1,000, 1 giây | chiều ra 0,710, 26 giây; chiều vào 0,598, 27 giây | Không |
-| CVE-2026-64638 (WordPress) | Web-Query IF, kiểm tra miền, 1,000, 1 giây | Không | Có |
+| CVE-2026-64638 (WordPress) | Web-Query IF, kiểm tra miền, 1,000, 1 giây | Không tham gia | Có |
 | CVE-2026-115934 (Craft CMS) | Web-Query IF, 0,830-0,834, 0-3 giây | chiều vào, 0,643, 84 giây | Không |
-| CVE-2026-119347 (Next.js) | Không | Không | Không |
+| CVE-2026-119347 (Next.js) | Không | Không tham gia | Không |
 
 Tài nguyên của anomaly.py trên Suricata_IDS: trung bình 1,5% một lõi CPU khi chỉ có lưu lượng nền (5,6 giờ), cao nhất 12,2% ở lượt flooding; RAM 351-359 MB.
 
