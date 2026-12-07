@@ -216,7 +216,7 @@ ruff check .
 pytest --cov --cov-report=term
 ```
 
-Pipeline GitHub Actions (`.github/workflows/ci.yml`) chạy ruff, pytest kèm báo cáo độ phủ và gitleaks trên toàn bộ lịch sử commit mỗi lần push. Báo cáo kiểm thử và độ phủ lưu ở mục Artifacts của từng lần chạy. Triển khai lên Suricata_IDS và Wazuh Manager vẫn làm thủ công.
+Pipeline GitHub Actions (`.github/workflows/ci.yml`) chạy ruff, pytest kèm báo cáo độ phủ và gitleaks mỗi lần push. Khi push, gitleaks quét các commit mới. Khi chạy tay bằng nút Run workflow trên tab Actions, gitleaks quét toàn bộ lịch sử commit. Báo cáo kiểm thử và độ phủ lưu ở mục Artifacts của từng lần chạy. Triển khai lên Suricata_IDS và Wazuh Manager vẫn làm thủ công.
 
 ## Chạy lại
 

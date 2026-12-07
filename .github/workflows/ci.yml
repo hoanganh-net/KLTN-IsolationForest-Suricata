@@ -1,6 +1,8 @@
 # Pipeline CI của kho: chạy mỗi lần push, mỗi pull request và khi bấm chạy tay trên tab Actions.
-# Ba bước kiểm tra: phân tích tĩnh (ruff), kiểm thử tự động kèm độ phủ (pytest, pytest-cov), quét secret trên toàn bộ
-# lịch sử commit (gitleaks). Kho không chứa dữ liệu và mô hình thật nên kiểm thử chạy trên dữ liệu tự sinh (xem tests/).
+# Ba bước kiểm tra: phân tích tĩnh (ruff), kiểm thử tự động kèm độ phủ (pytest, pytest-cov), quét secret (gitleaks).
+# Khi push, gitleaks chỉ quét các commit của lần push. Khi chạy tay (workflow_dispatch),
+# gitleaks quét toàn bộ lịch sử.
+# Kho không chứa dữ liệu và mô hình thật nên kiểm thử chạy trên dữ liệu tự sinh (xem tests/).
 # Triển khai lên Suricata_IDS và Wazuh Manager làm thủ công, không nằm trong pipeline.
 name: CI
 
