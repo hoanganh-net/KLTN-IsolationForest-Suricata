@@ -6,11 +6,6 @@ data/*
 .venv/
 __pycache__/
 .ipynb_checkpoints/
-chay_notebook.log
-# Ghi chú nghiên cứu nội bộ
-nghien_cuu/
-# Dữ liệu thô và mã dựng dữ liệu: không đưa lên kho
-Raw-Data/
 # Kết quả kiểm thử chạy trên máy
 .pytest_cache/
 .ruff_cache/

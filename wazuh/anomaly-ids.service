@@ -1,7 +1,4 @@
-# Dat tai /etc/systemd/system/anomaly-ids.service tren Suricata_IDS (dung nhu ban dang chay tu 03/11).
-# Doi User neu tai khoan chay khac "user" (tai khoan nay phai doc duoc eve.json va ghi duoc /var/log/suricata-anomaly).
-# Nap: sudo systemctl daemon-reload && sudo systemctl enable --now anomaly-ids
-# Sau khi chep anomaly.py hoac joblib moi vao /opt/ml: sudo systemctl restart anomaly-ids
+# /etc/systemd/system/anomaly-ids.service tren Suricata_IDS. User phai doc duoc eve.json va ghi duoc /var/log/suricata-anomaly.
 [Unit]
 Description=Anomaly IDS (Isolation Forest) - behavior + web engines
 After=network-online.target suricata.service

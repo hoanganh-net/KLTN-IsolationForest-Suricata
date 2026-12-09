@@ -102,7 +102,7 @@ def web_time_line(data):
         parts.append(f"⚡ <b>Phát hiện</b> sau {lat:.0f} giây kể từ khi request được ghi nhận")
     return " | ".join(parts)
 
-# --- Từ điển 1: diễn giải z-score sang tiếng Việt (11 đặc trưng hành vi + 13 đặc trưng từ vựng web) ---
+# --- Diễn giải z-score sang tiếng Việt: đặc trưng hành vi và đặc trưng từ vựng web ---
 ZSCORE_VI = {
     # Behavior-IF (flow)
     "log_n_conn":      "Số kết nối trong cửa sổ tăng bất thường.",

@@ -1,18 +1,5 @@
-<!--
-DAT TREN: Wazuh manager. Tha file nay vao /var/ossec/etc/rules/.
-Dai ID 100300-100310 rieng de KHONG trung nhanh signature.
-anomaly.py da gom canh bao theo su co (Behavior-IF theo cap may, Web-App IF theo nguon va may chu web), da gan loai hanh vi,
-ky thuat ATT&CK, muc tin cay va tu quyet dinh tin hieu chan (truong ar_action=block, ar_target).
-Wazuh chi dinh tuyen: moi canh bao bat thuong len Telegram (nhom anomaly_notify), canh bao mang tin hieu chan goi Active
-Response. Khong dung rule tan suat va ignore cua Wazuh vi:
-- ignore cua Wazuh tinh cho ca rule, khong theo nguon, nen nuot the cua nguon khac;
-- rule tan suat dem lai canh bao da gom, va vi muc cao hon nen duoc xet truoc, bien canh bao mang nhan chan thanh canh
-  bao tai dien khong goi chan.
-Telegram:
-- custom-telegram        loc <group>suricata</group>       -> nhanh signature
-- custom-telegram-anomaly loc <group>anomaly_notify</group> -> nhanh bat thuong
-AR = suricata-drop tren agent IPS, cho rule 100309 va 100310.
--->
+<!-- Wazuh manager, /var/ossec/etc/rules/. anomaly.py da gom canh bao theo su co va tu quyet dinh tin hieu chan;
+     Wazuh chi dinh tuyen: nhom anomaly_notify len Telegram, 100309 va 100310 goi Active Response. -->
 <group name="anomaly,ids,">
 
 <rule id="100300" level="3">
@@ -20,9 +7,7 @@ AR = suricata-drop tren agent IPS, cho rule 100309 va 100310.
   <description>Anomaly-IF: canh bao bat thuong tu Isolation Forest</description>
 </rule>
 
-<!-- 100309 | Tin hieu chan do anomaly.py phat. Behavior-IF chi gan khi loai hanh vi brute/flood o muc tin cay xac_nhan va
-ben khoi tao o vung ngoai, nen ar_target khong bao gio la may noi bo. Web-App IF gan khi su co web cua mot nguon ngoai co du
-so request bi gan co trong khung thoi gian. Muc 12 va dung truoc 100304 trong tep nen duoc xet truoc cac rule con khac. -->
+<!-- 100309: tin hieu chan cua anomaly.py, dat truoc 100304 de duoc xet truoc. -->
 <rule id="100309" level="12">
   <if_sid>100300</if_sid>
   <field name="ar_action">^block$</field>
@@ -30,9 +15,7 @@ so request bi gan co trong khung thoi gian. Muc 12 va dung truoc 100304 trong te
   <group>anomaly_event,anomaly_block,</group>
 </rule>
 
-<!-- 100310 | Con cua 100309: tin hieu chan kem thong tin moi (mo su co, hanh vi moi, du bang chung...) thi len the. Tin hieu
-nhac lai (episode_state=ongoing, sau moi thoi han chan khi nguon con tan cong) dung o 100309: van chan lai nhung khong len
-the, de mot dot lam ngap khong sinh hang tram the. Active Response dat cho ca 100309 va 100310. -->
+<!-- 100310: lan chan dau cua su co thi len the; nhac chan (episode_state=ongoing) dung o 100309. -->
 <rule id="100310" level="12">
   <if_sid>100309</if_sid>
   <field name="episode_state" type="pcre2">^(new|escalated|new_behavior|confirmed|recurrence|blocked)$</field>
@@ -62,7 +45,7 @@ the, de mot dot lam ngap khong sinh hang tram the. Active Response dat cho ca 10
   <group>anomaly_event,anomaly_web,anomaly_notify,</group>
 </rule>
 
-<!-- 100307 | Behavior-IF ca hai chieu. 100308 la con duy nhat, nang muc khi diem cao. -->
+<!-- 100307: Behavior-IF ca hai chieu; 100308 nang muc khi diem cao. -->
 <rule id="100307" level="10">
   <if_sid>100300</if_sid>
   <field name="module" type="pcre2">^anomaly_if_rt$</field>

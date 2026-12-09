@@ -1,21 +1,12 @@
-<!--
-  DAT TREN: Wazuh MANAGER, trong /var/ossec/etc/ossec.conf (ben trong <ossec_config>).
-  Ly do: IPS chay inline AF_PACKET -> goi khong qua iptables FORWARD, nen chan bang LUAT DROP cua
-  Suricata moi cat duoc luong. Script `suricata-drop` them luat drop + reload Suricata live.
-  anomaly.py tu quyet dinh tin hieu chan (truong ar_action=block, ar_target), Wazuh goi Active Response cho rule 100309
-  (nhac chan, khong len the) va 100310 (chan kem the).
-  timeout: thoi han chan, dat bang ANOMALY_RT_RENOTIFY_S va WEB_AR_REARM_S cua anomaly.py de engine nhac chan dung luc lan chan
-  truoc het han. 15 giay de kiem chung duoc ca viec chan lan viec go chan.
--->
-
-<!-- 1) Khai bao command dung script suricata-drop. timeout_allowed=yes de Wazuh goi "delete" khi het timeout. -->
+<!-- Wazuh manager, /var/ossec/etc/ossec.conf (trong ossec_config): chay suricata-drop tren agent Suricata_IPS cho rule
+     100309, 100310. timeout la thoi han chan, dat bang ANOMALY_RT_RENOTIFY_S va WEB_AR_REARM_S cua anomaly.py. -->
 <command>
   <name>suricata-drop</name>
   <executable>suricata-drop</executable>
   <timeout_allowed>yes</timeout_allowed>
 </command>
 
-<!-- 2) Active response: 100309, 100310 (tin hieu chan cua anomaly.py) -> suricata-drop tren agent IPS (003). -->
+<!-- agent_id: id cua agent Suricata_IPS (sudo /var/ossec/bin/agent_control -l). -->
 <active-response>
   <command>suricata-drop</command>
   <location>defined-agent</location>

@@ -1,8 +1,5 @@
-# Dịch vụ của vùng nạn nhân mở cho người dùng bên ngoài (đọc bởi triage.py, dùng chung cho anomaly.py và notebook Behavior-IF).
-# Mỗi dòng: giao thức cổng. Kết nối từ vùng ngoài tới các dịch vụ này được tính độ hiếm như dịch vụ chiều vào phổ biến nhất
-# của lưu lượng nền (cổng 80), vì khi vận hành thật lưu lượng hợp lệ tới dịch vụ đã công khai có sẵn trong lưu lượng nền.
-# Cổng 80 đã có trong lưu lượng nền nên không cần khai báo. SSH (22) là dịch vụ quản trị, không khai báo.
-# Thêm ngày 30/11/2026 cho các dịch vụ dựng cho thực nghiệm khai thác lỗ hổng.
+# Dịch vụ của vùng nạn nhân mở cho bên ngoài (triage.py đọc, dùng chung cho anomaly.py và notebook), mỗi dòng: giao thức cổng.
+# Kết nối từ vùng ngoài tới các dịch vụ này được tính độ hiếm như cổng 80 của lưu lượng nền.
 TCP 3000    # Next.js, 192.168.10.40
 TCP 4000    # LiteLLM, 192.168.10.60
 TCP 8080    # WordPress, 192.168.10.60
