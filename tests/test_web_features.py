@@ -122,9 +122,9 @@ def test_chon_nguong_lay_nac_lon_nhat_dat_fpr():
     model = {"s_tr": np.linspace(0, 1, 100_001), "s_sk": np.linspace(0, 1, 100_001)}
     s_val = np.linspace(0, 1, 100_000)                       # FPR của nấc q xấp xỉ q
     luoi = [0.0005, 0.001, 0.002, 0.003, 0.005]
-    bang, sel = w.chon_nguong(model, s_val, np.array(["a"] * len(s_val)), luoi, fpr_max=0.002)
+    bang, sel = w.chon_nguong(model, s_val, luoi, fpr_max=0.002)
     assert sel["q"] == 0.002
     assert sel["thr"] == pytest.approx(0.998, abs=1e-6)
     assert len(bang) == len(luoi)
-    _, khong = w.chon_nguong(model, s_val, np.array(["a"] * len(s_val)), luoi, fpr_max=0.0)
+    _, khong = w.chon_nguong(model, s_val, luoi, fpr_max=0.0)
     assert khong is None

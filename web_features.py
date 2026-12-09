@@ -257,25 +257,18 @@ def kiem_mien(field, value, method, td):
 
 
 # 5. Chia dữ liệu
-def chia(df, train_frac, seed, pub_sources):
-    """Gán 'train'/'val' cho dữ liệu lab; nguồn công khai gán 'ngoai' (chỉ dùng kiểm chứng ngoài, không huấn luyện)."""
+def chia(df, train_frac, seed):
+    """Gán 'train'/'val': real_wp theo thời gian (phần sau cùng làm kiểm định), các nguồn tổng hợp ngẫu nhiên theo seed."""
     part = pd.Series("train", index=df.index)
     real = df["source"] == "real_wp"
     t = pd.to_datetime(df.loc[real, "ts"], format="ISO8601")
     part[t.index[t >= t.quantile(train_frac)]] = "val"
     rng = np.random.default_rng(seed)
-    nguon = sorted(set(df["source"]) - {"real_wp"} - set(pub_sources))   # chỉ nguồn lab, ngoài real_wp
-    for s in nguon:
+    for s in sorted(set(df["source"]) - {"real_wp"}):
         idx = df.index[df["source"] == s]
         so_val = int(round((1 - train_frac) * len(idx)))
         part[idx[rng.permutation(len(idx))[:so_val]]] = "val"
-    part[df["source"].isin(pub_sources)] = "ngoai"
     return part
-
-
-def mien(df, pub_sources):
-    """Miền của giá trị kiểm định: CSIC (ứng dụng khác) hoặc lab."""
-    return np.where(df["source"].isin(pub_sources), "CSIC", "lab")
 
 
 # 6. Huấn luyện và chấm điểm
@@ -399,22 +392,17 @@ def chon_nguong_doan_ma(model_q, s_b, thr_b, s_t, q_grid, fpr_max, sel_q):
 
 
 
-def chon_nguong(model, s_val, d_val, q_grid, fpr_max, truong_ngan=None):
-    """Bảng lưới SCORE_Q và ngưỡng chọn được; None nếu không nấc nào đạt fpr_max ở mọi miền."""
-    cac_mien = sorted(set(d_val))
+def chon_nguong(model, s_val, q_grid, fpr_max, truong_ngan=None):
+    """Bảng lưới SCORE_Q và ngưỡng chọn được: nấc lớn nhất có FPR kiểm định không quá fpr_max; None nếu không nấc nào đạt."""
     rows = []
     for q in q_grid:
         thr = float(np.quantile(model["s_tr"], 1 - q))
         r = {"SCORE_Q": q, "Ngưỡng": round(thr, 4), "FPR kiểm định (%)": round(100 * (s_val > thr).mean(), 3)}
-        if len(cac_mien) > 1:
-            for dm in cac_mien:
-                r[f"FPR {dm} (%)"] = round(100 * (s_val[d_val == dm] > thr).mean(), 3)
         if truong_ngan is not None:
             r["FPR trường ngắn POST (%)"] = round(100 * (truong_ngan > thr).mean(), 3)
         rows.append(r)
     T = pd.DataFrame(rows)
-    cot = [f"FPR {dm} (%)" for dm in cac_mien] if len(cac_mien) > 1 else ["FPR kiểm định (%)"]
-    dat = T[(T[cot] <= 100 * fpr_max).all(axis=1)]
+    dat = T[T["FPR kiểm định (%)"] <= 100 * fpr_max]
     if not len(dat):
         return T, None
     q = float(dat["SCORE_Q"].max())
