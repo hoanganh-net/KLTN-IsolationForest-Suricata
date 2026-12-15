@@ -1,9 +1,11 @@
 # Pipeline CI của kho: chạy mỗi lần push, mỗi pull request và khi bấm chạy tay trên tab Actions.
-# Ba bước kiểm tra: phân tích tĩnh (ruff), kiểm thử tự động kèm độ phủ (pytest, pytest-cov), quét secret (gitleaks).
+# Các bước kiểm tra: phân tích tĩnh (ruff), kiểm tra rule Wazuh, kiểm tra trùng lặp mã (jscpd, ngưỡng 3%),
+# kiểm thử tự động kèm độ phủ (pytest, pytest-cov), quét secret (gitleaks).
 # Khi push, gitleaks chỉ quét các commit của lần push. Khi chạy tay (workflow_dispatch),
 # gitleaks quét toàn bộ lịch sử.
 # Kho không chứa dữ liệu và mô hình thật nên kiểm thử chạy trên dữ liệu tự sinh (xem tests/).
-# Triển khai lên Suricata_IDS và Wazuh Manager làm thủ công, không nằm trong pipeline.
+# Khi mọi bước kiểm tra đạt, pipeline đóng gói bản triển khai (artifact ban-trien-khai: suricata/, wazuh/);
+# chép bản này lên Suricata_IDS và Wazuh Manager vẫn làm thủ công.
 name: CI
 
 on:
@@ -34,6 +36,39 @@ jobs:
       - name: Phân tích tĩnh (ruff)
         run: ruff check . --output-format=github
 
+      - name: Kiểm tra rule Wazuh
+        # XML hợp lệ, rule id không trùng, nằm trong dải rule tự viết 100000-120000, level 0-16.
+        run: |
+          python - <<'EOF'
+          import glob, sys
+          import xml.etree.ElementTree as ET
+          ids, loi = {}, []
+          tep = sorted(glob.glob("wazuh/*rule*.xml"))
+          for f in tep:
+              try:
+                  goc = ET.fromstring("<root>" + open(f, encoding="utf-8").read() + "</root>")
+              except ET.ParseError as e:
+                  loi.append(f"{f}: XML không hợp lệ ({e})")
+                  continue
+              for r in goc.iter("rule"):
+                  rid = int(r.get("id"))
+                  if not 100000 <= rid <= 120000:
+                      loi.append(f"{f}: rule {rid} nằm ngoài dải 100000-120000")
+                  if rid in ids:
+                      loi.append(f"{f}: rule {rid} trùng với {ids[rid]}")
+                  ids[rid] = f
+                  if not 0 <= int(r.get("level", "0")) <= 16:
+                      loi.append(f"{f}: rule {rid} có level ngoài 0-16")
+          print(f"{len(tep)} tệp, {len(ids)} rule: {sorted(ids)}")
+          if loi:
+              print("\n".join(loi))
+              sys.exit(1)
+          EOF
+
+      - name: Kiểm tra trùng lặp mã (jscpd)
+        # Mã sản phẩm, không tính tests/; pipeline đỏ nếu số dòng trùng lặp vượt 3%.
+        run: npx --yes jscpd@5.4.3 --format python --threshold 3 --ignore "**/tests/**" --reporters console .
+
       - name: Kiểm thử tự động và độ phủ (pytest)
         run: >
           pytest --cov --cov-report=term --cov-report=xml --cov-report=html
@@ -60,3 +95,24 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dong-goi:
+    name: Đóng gói bản triển khai
+    needs: [kiem-tra-ma, quet-secret]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Đóng gói suricata/ và wazuh/
+        run: |
+          tar czf ban-trien-khai.tar.gz suricata wazuh
+          sha256sum ban-trien-khai.tar.gz > ban-trien-khai.sha256
+          tar tzf ban-trien-khai.tar.gz
+
+      - name: Lưu bản triển khai
+        uses: actions/upload-artifact@v4
+        with:
+          name: ban-trien-khai
+          path: |
+            ban-trien-khai.tar.gz
+            ban-trien-khai.sha256
